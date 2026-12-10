@@ -1,0 +1,9 @@
+{
+  "name": "kontor-erp",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A small local ERP portfolio demo with customers, inventory and orders.",
+  "license": "MIT",
+  "engines": { "node": ">=24.15.0 <25" },
+  "scripts": { "start": "node src/server.mjs", "test": "node --test test/*.test.mjs" }
+}
