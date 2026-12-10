@@ -1,6 +1,6 @@
 # Kontor ERP
 
-Ein kleines ERP als Portfolio-Projekt für deutsche **Dienstleister und IT-Service-Betriebe**. Kunden, Angebote, Leistungszeiten, Aufträge, Rechnungen und Buchhaltungsexporte in einem lokalen Arbeitsbereich. Node.js 24, SQLite und JavaScript – ohne npm-Abhängigkeiten und ohne Build-Schritt.
+Ein ERP für deutsche **Dienstleister und IT-Service-Betriebe**. Kunden, Angebote, Leistungszeiten, Aufträge, Rechnungen und Buchhaltungsexporte in einem lokalen Arbeitsbereich. Node.js 24, SQLite und JavaScript – ohne npm-Abhängigkeiten und ohne Build-Schritt.
 
 Die Oberfläche ist deutsch. Die Anwendung läuft lokal, auch mit Docker Compose. Das öffentliche Repository veröffentlicht ausschließlich den Quellcode; es wird kein Dienst deployt.
 
@@ -49,7 +49,7 @@ npm start
 
 Keine Installation von Abhängigkeiten nötig. Datenbank: `data/erp.sqlite`, aus Git ausgeschlossen. Für einen leeren Arbeitsbereich beim ersten Start `DEMO_DATA=0` in der Prozessumgebung setzen. Es gibt keine automatische Datenrücksetzung.
 
-## Demo-Ablauf
+## Arbeitsablauf
 
 1. Unter **Unternehmen** die fiktiven Firmendaten ansehen und bei Bedarf anpassen.
 2. Unter **Kunden** eine **Kundenakte** öffnen. Von dort ein Angebot oder einen Auftrag erstellen oder eine Tätigkeit erfassen; der Kunde ist vorausgewählt.
@@ -66,7 +66,7 @@ Die Art eines Katalogeintrags mit vorhandenem Bestand oder Verwendung in Angebot
 
 ## Schnittstellen und Grenzen
 
-Dies ist eine **lokale Portfolio-Demo mit fiktiven Daten**, keine produktive Finanzbuchhaltung. Keine Authentifizierung oder Mehrbenutzerverwaltung; nicht öffentlich betreiben. Keine Zusage zu GoBD- oder steuerrechtlicher Konformität. Die technische Unveränderlichkeit von Belegen ersetzt kein vollständiges Archivierungs- und Berechtigungskonzept.
+Kontor ist eine **lokal betriebene ERP-Anwendung im Entwicklungsstand**. Die mitgelieferten Beispieldaten sind fiktiv. Keine Authentifizierung oder Mehrbenutzerverwaltung; nicht öffentlich betreiben. Keine Zusage zu GoBD- oder steuerrechtlicher Konformität. Die technische Unveränderlichkeit von Belegen ersetzt kein vollständiges Archivierungs- und Berechtigungskonzept.
 
 DATEV ist ein implementierter Dateiexport, kein getesteter DATEV-Import und keine zertifizierte Cloudanbindung. Nur Ausgangsbelege und Stornos; keine Zahlungs-, Eingangs- oder Vorsteuerbuchungen. Die USt-Übersicht nach Belegdatum ist keine vollständige USt-Voranmeldung. **Keine direkte ELSTER-/ERiC-Übermittlung.** Druck/PDF ist **keine strukturierte E-Rechnung nach EN 16931**; XRechnung/ZUGFeRD fehlen. Geschäftsvorgänge mit Auslandsbezug, Reverse Charge und automatische Kleinunternehmer-Prüfung sind nicht enthalten.
 

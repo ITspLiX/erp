@@ -35,7 +35,7 @@ export function createApp({ databasePath = resolve('data/erp.sqlite'), seed = tr
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     try {
       const origin = new URL(`http://${req.headers.host}`);
-      if (!['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) throw new InputError('Dieser Demo-Server ist nur lokal erreichbar.', 403);
+      if (!['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) throw new InputError('Dieser Server ist nur lokal erreichbar.', 403);
       if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin && req.headers.origin !== origin.origin) throw new InputError('Die Anfrage stammt nicht aus diesem Arbeitsbereich.', 403);
       const url = new URL(req.url, origin);
       if (req.method === 'GET' && url.pathname === '/health') return json(200, { ok: true });

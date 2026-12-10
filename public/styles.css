@@ -287,7 +287,7 @@ main {
   height:30px;
   font-size:11px
 }
-.demo-tag {
+.local-tag {
   font-size:11px;
   color:#63705d;
   border:1px solid #e2e8d9;
@@ -1416,7 +1416,7 @@ dialog::backdrop {
   .topbar-avatar {
     display:none
   }
-  .demo-tag {
+  .local-tag {
     font-size:11px;
     padding:3px 7px
   }

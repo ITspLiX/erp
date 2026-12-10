@@ -1,6 +1,6 @@
 # Buchhaltungsschnittstellen
 
-Kontor ist eine lokale Portfolio-Demo für deutsche IT-Dienstleister mit Geschäftsvorgängen im Inland. Alle Belege sind als Muster gekennzeichnet. Die folgenden Funktionen sind Datenexporte; es werden keine Daten an Finanzamt, DATEV oder andere Dienste übertragen.
+Kontor ist eine lokale ERP-Anwendung im Entwicklungsstand für deutsche IT-Dienstleister mit Geschäftsvorgängen im Inland. Alle Belege sind als Muster gekennzeichnet. Die folgenden Funktionen sind Datenexporte; es werden keine Daten an Finanzamt, DATEV oder andere Dienste übertragen.
 
 ## DATEV-EXTF
 
@@ -18,7 +18,7 @@ Offizielle Spezifikation: [DATEV-Format](https://developer.datev.de/de/file-form
 
 Die USt-Übersicht summiert Netto-, Steuer- und Bruttobeträge der Ausgangsbelege nach Belegdatum. Sie ist **keine vollständige Umsatzsteuer-Voranmeldung**. Vorsteuer und Besonderheiten der Ist-Versteuerung werden nicht berücksichtigt. Es gibt keine automatische Zuordnung zu ELSTER-Kennzahlen und keinen Übermittlungsendpunkt.
 
-Eine spätere ERiC-Anbindung benötigt einen eigenen Implementierungs- und Prüfprozess sowie unter anderem Entwicklerregistrierung, passende ERiC-Komponenten und Zertifikate. In dieser Demo werden keine ELSTER-Zertifikate oder Passwörter gespeichert.
+Eine spätere ERiC-Anbindung benötigt einen eigenen Implementierungs- und Prüfprozess sowie unter anderem Entwicklerregistrierung, passende ERiC-Komponenten und Zertifikate. In dieser Anwendung werden keine ELSTER-Zertifikate oder Passwörter gespeichert.
 
 Offizielle Informationen: [ELSTER für Softwareentwickler](https://www.elster.de/elsterweb/infoseite/entwickler), [Mein ELSTER](https://www.elster.de/eportal/).
 

@@ -2,7 +2,7 @@
   "name": "kontor-erp",
   "version": "2.1.0",
   "type": "module",
-  "description": "Local German ERP portfolio demo for IT services, billing and accounting exports.",
+  "description": "Local German ERP for IT services, billing and accounting exports.",
   "license": "MIT",
   "engines": {
     "node": ">=24.15.0 <25"

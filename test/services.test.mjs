@@ -73,9 +73,9 @@ test('DATEV output has 31 header and 125 data fields, CP1252 and debit/credit re
   assert.throws(()=>datevCsv(s,period('2025-12-01','2026-01-01')),/Kalenderjahr/);assert.throws(()=>windows1252('🙂'),/Zeichensatz/);
   assert.match(csv([['=HYPERLINK("bad")']]),/'=HYPERLINK/);
 });
-test('documents escape supplied text and show their demo and e-invoice limits',t=>{
+test('documents escape supplied text and show their sample-document and e-invoice limits',t=>{
   const {s,order}=fixture(t);const id=s.issueInvoice(order({notes:'<script>alert(1)</script>'}));const html=documentHtml(s,'invoices',id);
-  assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>alert/);assert.match(html,/Portfolio-Demo/);assert.match(html,/keine strukturierte E-Rechnung/);
+  assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>alert/);assert.match(html,/Musterbeleg/);assert.doesNotMatch(html,/Portfolio-Demo/);assert.match(html,/keine strukturierte E-Rechnung/);
 });
 test('v1 databases migrate without inventing historical VAT or losing stock',t=>{
   const dir=mkdtempSync(join(tmpdir(),'kontor-migrate-')),file=join(dir,'erp.sqlite');t.after(()=>rmSync(dir,{recursive:true,force:true}));
