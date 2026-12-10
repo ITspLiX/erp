@@ -1,170 +1,216 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-
-export class InputError extends Error {
-  constructor(message, status = 400) { super(message); this.status = status; }
-}
-function text(value, label, max = 120, optional = false) {
-  if (typeof value !== 'string' || value.trim().length > max || (!optional && !value.trim())) {
-    throw new InputError(`${label}: Bitte einen gültigen Text eingeben (max. ${max} Zeichen).`);
-  }
-  return value.trim();
-}
-function integer(value, label, min = 0, max = 1_000_000) {
-  if (!Number.isSafeInteger(value) || value < min || value > max) throw new InputError(`${label}: Bitte eine ganze Zahl zwischen ${min} und ${max} eingeben.`);
-  return value;
-}
+import { InputError, text, integer, day, today, plusDays, email, germanAddress, validateIban } from './domain.mjs';
+import { initializeSchema, defaultSettings } from './schema.mjs';
+import { quantityParts, lineAmount, calculateTotals } from '../public/calculations.js';
+import { seedDemo } from './seed.mjs';
+export { InputError } from './domain.mjs';
 
 export function createStore(filename, { seed = true } = {}) {
   if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true });
   const db = new DatabaseSync(filename, { timeout: 5000 });
-  db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS customers (
-      id INTEGER PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL DEFAULT '',
-      email TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT ''
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS products (
-      id INTEGER PRIMARY KEY, sku TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL,
-      price_cents INTEGER NOT NULL CHECK(price_cents BETWEEN 0 AND 100000000),
-      stock INTEGER NOT NULL CHECK(stock BETWEEN 0 AND 1000000),
-      min_stock INTEGER NOT NULL CHECK(min_stock BETWEEN 0 AND 1000000)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS orders (
-      id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
-      status TEXT NOT NULL CHECK(status IN ('open','completed','cancelled')),
-      created_at TEXT NOT NULL
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS order_items (
-      id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
-      product_id INTEGER NOT NULL REFERENCES products(id), product_name TEXT NOT NULL, sku TEXT NOT NULL,
-      quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 100000),
-      unit_price_cents INTEGER NOT NULL CHECK(unit_price_cents BETWEEN 0 AND 100000000)
-    ) STRICT;`);
-
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+  let inTransaction = false;
   function transaction(fn) {
-    db.exec('BEGIN IMMEDIATE');
+    if (inTransaction) return fn();
+    db.exec('BEGIN IMMEDIATE'); inTransaction = true;
     try { const result = fn(); db.exec('COMMIT'); return result; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
+    finally { inTransaction = false; }
   }
   function required(table, id) {
     const row = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(integer(id, 'ID', 1, Number.MAX_SAFE_INTEGER));
     if (!row) throw new InputError('Dieser Eintrag wurde nicht gefunden.', 404);
     return row;
   }
+  function audit(action, entity, id, detail = '') { db.prepare('INSERT INTO audit_events(created_at,action,entity,entity_id,detail) VALUES(?,?,?,?,?)').run(new Date().toISOString(), action, entity, id, detail); }
+  function settings() { return { ...defaultSettings, ...JSON.parse(db.prepare('SELECT data FROM settings WHERE id=1').get().data) }; }
+  function number(kind) {
+    const year = Number(today().slice(0, 4)), value = (db.prepare('SELECT value FROM sequences WHERE kind=? AND year=?').get(kind, year)?.value ?? 0) + 1;
+    db.prepare('INSERT INTO sequences(kind,year,value) VALUES(?,?,?) ON CONFLICT(kind,year) DO UPDATE SET value=excluded.value').run(kind, year, value);
+    return `${kind}-${year}-${String(value).padStart(6, '0')}`;
+  }
+  function saveSettings(data) {
+    const merged = { ...settings(), ...data };
+    const result = { ...germanAddress(merged), name: text(merged.name, 'Firmenname', 180, true), email: email(merged.email), phone: text(merged.phone, 'Telefon', 50, true), tax_number: text(merged.tax_number, 'Steuernummer', 50, true), vat_id: text(merged.vat_id, 'USt-IdNr.', 11, true).toUpperCase(), iban: validateIban(merged.iban), bic: text(merged.bic, 'BIC', 11, true).toUpperCase(), vat_mode: merged.vat_mode, payment_days: integer(merged.payment_days, 'Zahlungsziel in Tagen', 0, 90), advisor_number: text(merged.advisor_number, 'DATEV-Beraternummer', 7, true), client_number: text(merged.client_number, 'DATEV-Mandantennummer', 5, true), chart: merged.chart, account_19: text(merged.account_19, 'Erlöskonto 19 %', 4, true), account_7: text(merged.account_7, 'Erlöskonto 7 %', 4, true), account_0: text(merged.account_0, 'Erlöskonto steuerfrei', 4, true) };
+    if (result.vat_id && !/^DE\d{9}$/.test(result.vat_id)) throw new InputError('Die USt-IdNr. muss aus DE und neun Ziffern bestehen.');
+    if (result.bic && !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(result.bic)) throw new InputError('Bitte eine gültige BIC eingeben.');
+    if (!['standard', 'small_business'].includes(result.vat_mode)) throw new InputError('Ungültige Umsatzsteuerregelung.');
+    if (!['03', '04'].includes(result.chart)) throw new InputError('Unterstützt werden SKR03 und SKR04.');
+    for (const key of ['advisor_number', 'client_number', 'account_19', 'account_7', 'account_0']) if (result[key] && !/^\d+$/.test(result[key])) throw new InputError('DATEV-Nummern und Konten dürfen nur Ziffern enthalten.');
+    for (const key of ['account_19', 'account_7', 'account_0']) if (result[key] && !/^[1-9]\d{3}$/.test(result[key])) throw new InputError('Bitte vierstellige Sachkonten angeben.');
+    return transaction(() => { db.prepare('UPDATE settings SET data=? WHERE id=1').run(JSON.stringify(result)); audit('settings.saved', 'settings', 1); return result; });
+  }
   function saveCustomer(data, id) {
-    const name = text(data.name, 'Name');
-    const contact = text(data.contact ?? '', 'Kontaktperson', 120, true);
-    const email = text(data.email ?? '', 'E-Mail', 180, true);
-    const city = text(data.city ?? '', 'Ort', 100, true);
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new InputError('Bitte eine gültige E-Mail-Adresse eingeben.');
-    if (id !== undefined) {
-      required('customers', id);
-      db.prepare('UPDATE customers SET name=?, contact=?, email=?, city=? WHERE id=?').run(name, contact, email, city, id);
-      return id;
-    }
-    return Number(db.prepare('INSERT INTO customers(name,contact,email,city) VALUES(?,?,?,?)').run(name, contact, email, city).lastInsertRowid);
+    const merged = { ...(id === undefined ? {} : required('customers', id)), ...data }, address = germanAddress(merged), account = text(merged.debtor_account ?? '', 'Debitorenkonto', 5, true);
+    if (account && !/^[1-9]\d{4}$/.test(account)) throw new InputError('Das Debitorenkonto muss fünfstellig sein.');
+    const values = [text(merged.name, 'Name'), text(merged.contact ?? '', 'Kontaktperson', 120, true), email(merged.email), address.city, address.street, address.postal_code, 'DE', text(merged.phone ?? '', 'Telefon', 50, true), account];
+    if (id !== undefined) { db.prepare('UPDATE customers SET name=?,contact=?,email=?,city=?,street=?,postal_code=?,country=?,phone=?,debtor_account=? WHERE id=?').run(...values, id); return id; }
+    return Number(db.prepare('INSERT INTO customers(name,contact,email,city,street,postal_code,country,phone,debtor_account) VALUES(?,?,?,?,?,?,?,?,?)').run(...values).lastInsertRowid);
   }
   function saveProduct(data, id) {
-    const values = [text(data.sku, 'Artikelnummer', 32), text(data.name, 'Produktname'),
-      text(data.category, 'Kategorie', 60), integer(data.price_cents, 'Preis in Cent', 0, 100_000_000),
-      integer(data.stock, 'Bestand'), integer(data.min_stock, 'Mindestbestand')];
-    if (id !== undefined) {
-      required('products', id);
-      db.prepare('UPDATE products SET sku=?,name=?,category=?,price_cents=?,stock=?,min_stock=? WHERE id=?').run(...values, id);
-      return id;
+    const merged = { ...(id === undefined ? {} : required('products', id)), ...data };
+    const kind = merged.kind ?? 'goods', vat_rate = merged.vat_rate ?? 19, unit = merged.unit ?? (kind === 'service' ? 'Std.' : 'Stk.');
+    if (!['goods', 'service'].includes(kind) || !['Stk.', 'Std.', 'Pausch.'].includes(unit) || (kind === 'goods' && unit !== 'Stk.')) throw new InputError('Bitte eine gültige Leistungsart und Einheit wählen.');
+    if (![0, 7, 19].includes(vat_rate)) throw new InputError('Unterstützt werden 19 %, 7 % und steuerfreie Positionen.');
+    const reason = text(merged.tax_reason ?? '', 'Steuerbefreiungsgrund', 240, true);
+    if (vat_rate === 0 && !reason) throw new InputError('Für eine steuerfreie Position ist ein Befreiungsgrund erforderlich.');
+    if (!Number.isSafeInteger(merged.price_cents) || merged.price_cents < 0 || merged.price_cents > 100000000) throw new InputError('Der Nettopreis muss zwischen 0,00 € und 1.000.000,00 € liegen.');
+    const values = [text(merged.sku, 'Artikelnummer', 32), text(merged.name, 'Bezeichnung'), text(merged.category, 'Kategorie', 60), merged.price_cents, kind === 'goods' ? integer(merged.stock ?? 0, 'Bestand') : 0, kind === 'goods' ? integer(merged.min_stock ?? 0, 'Mindestbestand') : 0, kind, unit, vat_rate, reason];
+    if (id !== undefined) { db.prepare('UPDATE products SET sku=?,name=?,category=?,price_cents=?,stock=?,min_stock=?,kind=?,unit=?,vat_rate=?,tax_reason=? WHERE id=?').run(...values, id); return id; }
+    return Number(db.prepare('INSERT INTO products(sku,name,category,price_cents,stock,min_stock,kind,unit,vat_rate,tax_reason) VALUES(?,?,?,?,?,?,?,?,?,?)').run(...values).lastInsertRowid);
+  }
+  function prepareItems(items, mode = settings().vat_mode) {
+    if (!Array.isArray(items) || !items.length || items.length > 50) throw new InputError('Bitte 1 bis 50 Positionen angeben.');
+    return items.map(item => {
+      if (!item || typeof item !== 'object') throw new InputError('Ungültige Position.');
+      const p = required('products', item.product_id); let parts;
+      try { parts = quantityParts(item.quantity); } catch (error) { throw new InputError(error.message); }
+      if (p.kind === 'goods' && parts.quantity_numerator % parts.quantity_denominator !== 0) throw new InputError('Lagerartikel können nur in ganzen Stückzahlen gebucht werden.');
+      return { product_id: p.id, product_name: p.name, sku: p.sku, ...parts, unit_price_cents: p.price_cents, vat_rate: mode === 'small_business' ? 0 : p.vat_rate, tax_reason: mode === 'small_business' ? 'Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.' : p.tax_reason, kind: p.kind, unit: p.unit, description: text(item.description ?? '', 'Leistungsbeschreibung', 500, true) };
+    });
+  }
+  function insertOrder(customerId, items, data = {}, mode = settings().vat_mode) {
+    required('customers', customerId);
+    const from = day(data.service_from || today(), 'Leistungsbeginn'), to = day(data.service_to || from, 'Leistungsende');
+    if (to < from || to > today()) throw new InputError('Bitte einen abgeschlossenen Leistungszeitraum in der richtigen Reihenfolge angeben.');
+    const id = Number(db.prepare('INSERT INTO orders(customer_id,status,created_at,number,legacy_tax,service_from,service_to,notes,vat_mode) VALUES(?,?,?,?,0,?,?,?,?)').run(customerId, 'open', new Date().toISOString(), number('AU'), from, to, text(data.notes ?? '', 'Notiz', 1000, true), mode).lastInsertRowid), stock = new Map();
+    for (const item of items) if (item.kind === 'goods') stock.set(item.product_id, (stock.get(item.product_id) ?? 0) + item.quantity_numerator / item.quantity_denominator);
+    for (const [productId, quantity] of stock) {
+      const p = required('products', productId);
+      if (!Number.isInteger(quantity) || quantity > p.stock) throw new InputError(`„${p.name}“: Nur ${p.stock} Stück verfügbar.`, 409);
+      db.prepare('UPDATE products SET stock=stock-? WHERE id=?').run(quantity, productId);
     }
-    return Number(db.prepare('INSERT INTO products(sku,name,category,price_cents,stock,min_stock) VALUES(?,?,?,?,?,?)').run(...values).lastInsertRowid);
+    for (const i of items) db.prepare('INSERT INTO order_items(order_id,product_id,product_name,sku,quantity_numerator,quantity_denominator,unit_price_cents,vat_rate,kind,unit,tax_reason,description) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(id, i.product_id, i.product_name, i.sku, i.quantity_numerator, i.quantity_denominator, i.unit_price_cents, i.vat_rate, i.kind, i.unit, i.tax_reason, i.description);
+    audit('order.created', 'orders', id); return id;
   }
   function createOrder(data) {
-    integer(data.customer_id, 'Kunde', 1, Number.MAX_SAFE_INTEGER);
-    if (!Array.isArray(data.items) || !data.items.length || data.items.length > 50) throw new InputError('Ein Auftrag braucht 1 bis 50 Positionen.');
-    const quantities = new Map();
-    for (const item of data.items) {
-      if (!item || typeof item !== 'object') throw new InputError('Ungültige Auftragsposition.');
-      const id = integer(item.product_id, 'Produkt', 1, Number.MAX_SAFE_INTEGER);
-      quantities.set(id, integer((quantities.get(id) ?? 0) + integer(item.quantity, 'Menge', 1, 100_000), 'Gesamtmenge', 1, 100_000));
-    }
     return transaction(() => {
-      required('customers', data.customer_id);
-      const id = Number(db.prepare('INSERT INTO orders(customer_id,status,created_at) VALUES(?,?,?)').run(data.customer_id, 'open', new Date().toISOString()).lastInsertRowid);
-      for (const [productId, quantity] of quantities) {
-        const product = required('products', productId);
-        if (quantity > product.stock) throw new InputError(`„${product.name}“: Nur ${product.stock} Stück verfügbar.`, 409);
-        db.prepare('UPDATE products SET stock=stock-? WHERE id=?').run(quantity, productId);
-        db.prepare('INSERT INTO order_items(order_id,product_id,product_name,sku,quantity,unit_price_cents) VALUES(?,?,?,?,?,?)').run(id, productId, product.name, product.sku, quantity, product.price_cents);
+      const grouped = [];
+      for (const item of prepareItems(data.items)) {
+        const found = grouped.find(p => p.product_id === item.product_id && p.description === item.description);
+        if (found) { found.quantity_numerator += item.quantity_numerator; if (found.quantity_numerator > 100000000) throw new InputError('Die Gesamtmenge ist zu groß.'); }
+        else grouped.push({ ...item });
       }
-      return id;
+      return insertOrder(data.customer_id, grouped, data);
     });
   }
   function changeOrderStatus(id, status) {
     if (!['completed', 'cancelled'].includes(status)) throw new InputError('Ungültiger Auftragsstatus.');
     return transaction(() => {
-      const order = required('orders', id);
-      if (order.status === status) return id;
+      const order = required('orders', id); if (order.status === status) return id;
       if (order.status !== 'open') throw new InputError('Dieser Auftrag ist bereits abgeschlossen oder storniert.', 409);
       if (status === 'cancelled') {
-        for (const item of db.prepare('SELECT * FROM order_items WHERE order_id=?').all(id)) {
-          const product = required('products', item.product_id);
-          if (product.stock + item.quantity > 1_000_000) throw new InputError('Die Rückbuchung würde den maximalen Lagerbestand überschreiten.', 409);
-          db.prepare('UPDATE products SET stock=stock+? WHERE id=?').run(item.quantity, item.product_id);
+        if (db.prepare('SELECT invoices.id FROM invoices LEFT JOIN cancellations ON cancellations.invoice_id=invoices.id WHERE order_id=? AND cancellations.id IS NULL').get(id)) throw new InputError('Bitte zuerst die ausgestellte Rechnung stornieren.', 409);
+        for (const i of db.prepare("SELECT * FROM order_items WHERE order_id=? AND kind='goods'").all(id)) {
+          const p = required('products', i.product_id), quantity = i.quantity_numerator / i.quantity_denominator;
+          if (p.stock + quantity > 1000000) throw new InputError('Die Rückbuchung würde den maximalen Lagerbestand überschreiten.', 409);
+          db.prepare('UPDATE products SET stock=stock+? WHERE id=?').run(quantity, i.product_id);
         }
       }
-      db.prepare('UPDATE orders SET status=? WHERE id=?').run(status, id);
-      return id;
+      db.prepare('UPDATE orders SET status=? WHERE id=?').run(status, id); audit(`order.${status}`, 'orders', id); return id;
+    });
+  }
+  function createQuote(data) {
+    return transaction(() => {
+      required('customers', data.customer_id); const valid = day(data.valid_until || plusDays(today(), 30), 'Gültig bis');
+      if (valid < today()) throw new InputError('Das Angebot darf nicht bereits abgelaufen sein.');
+      const id = Number(db.prepare('INSERT INTO quotes(number,customer_id,created_on,valid_until,status,items,notes,vat_mode) VALUES(?,?,?,?,?,?,?,?)').run(number('AN'), data.customer_id, today(), valid, 'open', JSON.stringify(prepareItems(data.items)), text(data.notes ?? '', 'Notiz', 1000, true), settings().vat_mode).lastInsertRowid);
+      audit('quote.created', 'quotes', id); return id;
+    });
+  }
+  function convertQuote(id) {
+    return transaction(() => {
+      const q = required('quotes', id); if (q.order_id) return q.order_id;
+      if (q.status !== 'open' || q.valid_until < today()) throw new InputError('Dieses Angebot kann nicht mehr übernommen werden.', 409);
+      if (q.vat_mode !== settings().vat_mode) throw new InputError('Die Umsatzsteuerregelung hat sich geändert. Bitte ein neues Angebot erstellen.', 409);
+      const orderId = insertOrder(q.customer_id, JSON.parse(q.items), { notes: q.notes }, q.vat_mode);
+      db.prepare("UPDATE quotes SET status='accepted',order_id=? WHERE id=?").run(orderId, id); audit('quote.accepted', 'quotes', id); return orderId;
+    });
+  }
+  function rejectQuote(id) { const q = required('quotes', id); if (q.status !== 'open') throw new InputError('Dieses Angebot ist bereits abgeschlossen.', 409); db.prepare("UPDATE quotes SET status='rejected' WHERE id=?").run(id); return id; }
+  function saveTime(data) {
+    required('customers', data.customer_id); const p = required('products', data.product_id), performed = day(data.performed_on, 'Leistungsdatum');
+    if (p.kind !== 'service' || p.unit !== 'Std.') throw new InputError('Bitte eine Dienstleistung mit der Einheit Std. wählen.');
+    if (performed > today()) throw new InputError('Das Leistungsdatum liegt in der Zukunft.');
+    const minutes = integer(data.minutes, 'Dauer in Minuten', 1, 1440), description = text(data.description, 'Tätigkeit', 500);
+    const item = { ...prepareItems([{ product_id: p.id, quantity: 1, description }])[0], quantity_numerator: minutes, quantity_denominator: 60 };
+    return Number(db.prepare('INSERT INTO time_entries(customer_id,product_id,performed_on,minutes,description,item) VALUES(?,?,?,?,?,?)').run(data.customer_id, p.id, performed, minutes, description, JSON.stringify(item)).lastInsertRowid);
+  }
+  function billTime(ids) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 50 || new Set(ids).size !== ids.length) throw new InputError('Bitte 1 bis 50 unterschiedliche Zeiteinträge wählen.');
+    return transaction(() => {
+      const entries = ids.map(id => required('time_entries', id));
+      if (entries.some(e => e.order_id || e.customer_id !== entries[0].customer_id)) throw new InputError('Nur ungebuchte Zeiten desselben Kunden können gemeinsam abgerechnet werden.', 409);
+      const dates = entries.map(e => e.performed_on).sort(), items = entries.map(e => JSON.parse(e.item)), mode = settings().vat_mode;
+      if (items.some(i => (mode === 'small_business') !== i.tax_reason.includes('§ 19'))) throw new InputError('Die Steuerregelung hat sich geändert. Bitte die Zeiteinträge neu erfassen.', 409);
+      const orderId = insertOrder(entries[0].customer_id, items, { service_from: dates[0], service_to: dates.at(-1), notes: 'Aus erfassten Leistungszeiten erstellt.' }, mode);
+      for (const e of entries) db.prepare('UPDATE time_entries SET order_id=? WHERE id=?').run(orderId, e.id); return orderId;
+    });
+  }
+  function orderItems(id) { return db.prepare('SELECT * FROM order_items WHERE order_id=? ORDER BY id').all(id).map(i => ({ ...i, quantity: i.quantity_numerator / i.quantity_denominator, line_total_cents: lineAmount(i) })); }
+  function invoice(id) {
+    const row = required('invoices', id), snapshot = JSON.parse(row.snapshot), cancellation = db.prepare('SELECT * FROM cancellations WHERE invoice_id=?').get(id) ?? null, payments = db.prepare('SELECT * FROM payments WHERE invoice_id=? ORDER BY id').all(id);
+    const paid_cents = payments.reduce((sum, p) => sum + p.amount_cents, 0), remaining_cents = snapshot.gross_cents - paid_cents;
+    return { ...row, snapshot, cancellation, payments, paid_cents, remaining_cents, status: cancellation ? 'cancelled' : remaining_cents === 0 ? 'paid' : snapshot.due_on < today() ? 'overdue' : paid_cents > 0 ? 'partial' : 'open' };
+  }
+  function issueInvoice(orderId, data = {}) {
+    return transaction(() => {
+      const order = required('orders', orderId), company = settings(), customer = required('customers', order.customer_id), existing = db.prepare('SELECT id FROM invoices WHERE order_id=?').get(orderId);
+      if (existing) return existing.id;
+      if (order.status === 'cancelled' || order.legacy_tax) throw new InputError('Stornierte oder aus Version 1 übernommene Aufträge ohne USt-Snapshot können nicht fakturiert werden.', 409);
+      if (order.vat_mode !== company.vat_mode) throw new InputError('Die Umsatzsteuerregelung hat sich seit Auftragserstellung geändert. Bitte den Auftrag steuerlich prüfen und neu anlegen.', 409);
+      text(company.name, 'Firmenname'); germanAddress(company, true); text(customer.name, 'Kundenname'); germanAddress(customer, true);
+      if (!company.tax_number && !company.vat_id) throw new InputError('Bitte Steuernummer oder USt-IdNr. unter Unternehmen ergänzen.');
+      const service_from = day(data.service_from || order.service_from, 'Leistungsbeginn'), service_to = day(data.service_to || order.service_to, 'Leistungsende'), due_on = day(data.due_on || plusDays(today(), company.payment_days), 'Fällig am');
+      if (service_to < service_from || service_to > today() || due_on < today()) throw new InputError('Leistungszeitraum oder Zahlungsziel sind ungültig.');
+      const items = orderItems(orderId), totals = calculateTotals(items), debtor_account = customer.debtor_account || String(10000 + customer.id);
+      const snapshot = { company, customer: { ...customer, debtor_account }, items, ...totals, service_from, service_to, due_on, currency: 'EUR', vat_mode: order.vat_mode, notes: order.notes, demo: true };
+      const id = Number(db.prepare('INSERT INTO invoices(order_id,number,issued_on,snapshot) VALUES(?,?,?,?)').run(orderId, number('RE'), today(), JSON.stringify(snapshot)).lastInsertRowid);
+      audit('invoice.issued', 'invoices', id); return id;
+    });
+  }
+  function addPayment(id, data) {
+    return transaction(() => {
+      const current = invoice(id), amount = integer(data.amount_cents, 'Zahlungsbetrag in Cent', 1, Number.MAX_SAFE_INTEGER), paid_on = day(data.paid_on, 'Zahlungsdatum');
+      if (current.cancellation || amount > current.remaining_cents || paid_on < current.issued_on || paid_on > today()) throw new InputError('Zahlung, Datum oder offener Betrag passen nicht zu dieser Rechnung.', 409);
+      const paymentId = Number(db.prepare('INSERT INTO payments(invoice_id,paid_on,amount_cents,reference) VALUES(?,?,?,?)').run(id, paid_on, amount, text(data.reference ?? '', 'Verwendungszweck', 180, true)).lastInsertRowid);
+      audit('payment.recorded', 'invoices', id); return paymentId;
+    });
+  }
+  function reversePayment(id, reason) {
+    return transaction(() => {
+      const p = required('payments', id); text(reason, 'Korrekturgrund', 180);
+      if (p.reverse_of || db.prepare('SELECT id FROM payments WHERE reverse_of=?').get(id)) throw new InputError('Diese Zahlung wurde bereits korrigiert.', 409);
+      const result = Number(db.prepare('INSERT INTO payments(invoice_id,paid_on,amount_cents,reference,reverse_of) VALUES(?,?,?,?,?)').run(p.invoice_id, today(), -p.amount_cents, reason, id).lastInsertRowid);
+      audit('payment.corrected', 'invoices', p.invoice_id, reason); return result;
+    });
+  }
+  function cancelInvoice(id, reason) {
+    return transaction(() => {
+      const current = invoice(id), existing = db.prepare('SELECT id FROM cancellations WHERE invoice_id=?').get(id); if (existing) return existing.id;
+      if (current.paid_cents !== 0) throw new InputError('Für bezahlte Rechnungen werden Erstattungen noch nicht unterstützt. Fehlerhafte Zahlungsbuchungen können einzeln korrigiert werden.', 409);
+      const result = Number(db.prepare('INSERT INTO cancellations(invoice_id,number,issued_on,reason) VALUES(?,?,?,?)').run(id, number('ST'), today(), text(reason, 'Stornogrund', 240)).lastInsertRowid);
+      audit('invoice.cancelled', 'invoices', id, reason); return result;
     });
   }
   function remove(resource, id) {
-    const table = { customers: 'customers', products: 'products' }[resource];
-    if (!table) throw new InputError('Nicht gefunden.', 404);
-    required(table, id);
+    const table = { customers: 'customers', products: 'products', 'time-entries': 'time_entries' }[resource]; if (!table) throw new InputError('Nicht gefunden.', 404);
+    const row = required(table, id); if (table === 'time_entries' && row.order_id) throw new InputError('Bereits gebuchte Zeiten können nicht gelöscht werden.', 409);
     db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
   }
   function state() {
-    // shortcut: Load the small demo dataset at once; add pagination before using large datasets.
-    const items = db.prepare('SELECT * FROM order_items ORDER BY id').all();
-    const grouped = Map.groupBy(items, item => item.order_id);
+    // shortcut: Load a small local demo dataset; paginate before use with large datasets.
     return {
-      customers: db.prepare('SELECT * FROM customers ORDER BY name COLLATE NOCASE').all(),
-      products: db.prepare('SELECT * FROM products ORDER BY name COLLATE NOCASE').all(),
-      orders: db.prepare('SELECT orders.*,customers.name AS customer_name FROM orders JOIN customers ON customers.id=orders.customer_id ORDER BY created_at DESC,id DESC').all().map(order => {
-        const positions = grouped.get(order.id) ?? [];
-        return { ...order, items: positions, total_cents: positions.reduce((sum, item) => sum + item.quantity * item.unit_price_cents, 0) };
-      }),
+      today: today(), company: settings(), customers: db.prepare('SELECT * FROM customers ORDER BY name COLLATE NOCASE').all().map(c => ({ ...c, number: `KD-${String(c.id).padStart(5, '0')}`, debtor_account: c.debtor_account || String(10000 + c.id) })), products: db.prepare('SELECT * FROM products ORDER BY name COLLATE NOCASE').all(),
+      orders: db.prepare('SELECT orders.*,customers.name AS customer_name FROM orders JOIN customers ON customers.id=orders.customer_id ORDER BY created_at DESC,id DESC').all().map(o => { const items = orderItems(o.id), totals = calculateTotals(items); return { ...o, number: o.number || `AU-${String(o.id).padStart(4, '0')}`, items, ...totals, total_cents: totals.net_cents, invoice_id: db.prepare('SELECT id FROM invoices WHERE order_id=?').get(o.id)?.id ?? null }; }),
+      quotes: db.prepare('SELECT quotes.*,customers.name AS customer_name FROM quotes JOIN customers ON customers.id=quotes.customer_id ORDER BY quotes.id DESC').all().map(q => { const items = JSON.parse(q.items); return { ...q, items, ...calculateTotals(items) }; }),
+      time_entries: db.prepare('SELECT time_entries.*,customers.name AS customer_name FROM time_entries JOIN customers ON customers.id=time_entries.customer_id ORDER BY performed_on DESC,time_entries.id DESC').all().map(e => { const item = JSON.parse(e.item); return { ...e, item, amount_cents: lineAmount(item) }; }),
+      invoices: db.prepare('SELECT id FROM invoices ORDER BY id DESC').all().map(row => invoice(row.id)), audit: db.prepare('SELECT * FROM audit_events ORDER BY id DESC LIMIT 50').all(),
     };
   }
-  if (db.prepare('PRAGMA user_version').get().user_version === 0) {
-    transaction(() => {
-      if (seed) {
-        const customerIds = [
-          ['Nordlicht Studio', 'Mara Beispiel', 'hallo@nordlicht.example', 'Hamburg'],
-          ['Form & Funktion', 'Jonas Muster', 'team@formfunktion.example', 'Köln'],
-          ['Westwerk Digital', 'Lea Beispiel', 'office@westwerk.example', 'Düsseldorf'],
-          ['Büro Morgen', 'Alex Muster', 'hallo@morgen.example', 'Berlin'],
-        ].map(([name, contact, email, city]) => saveCustomer({ name, contact, email, city }));
-        const productIds = [
-          ['HW-1001', 'Studio Monitor 27″', 'Hardware', 29900, 46, 8],
-          ['HW-1002', 'USB-C Dock', 'Hardware', 12900, 19, 6],
-          ['HW-1003', 'HD Webcam', 'Hardware', 7900, 6, 5],
-          ['ZB-2001', 'Wireless Keyboard', 'Zubehör', 8900, 24, 6],
-          ['ZB-2002', 'Ergonomic Mouse', 'Zubehör', 4900, 36, 8],
-          ['ZB-2003', 'USB-C Kabel · 2 m', 'Zubehör', 1900, 6, 8],
-          ['NW-3001', 'Gigabit Switch · 8 Port', 'Netzwerk', 5900, 40, 8],
-          ['NW-3002', 'Wi-Fi Access Point', 'Netzwerk', 14900, 15, 5],
-        ].map(([sku, name, category, price_cents, stock, min_stock]) => saveProduct({ sku, name, category, price_cents, stock, min_stock }));
-        const now = new Date();
-        for (let month = 5; month >= 0; month--) {
-          // Keep the seed in this transaction instead of nesting order transactions.
-          const orderId = Number(db.prepare('INSERT INTO orders(customer_id,status,created_at) VALUES(?,?,?)').run(customerIds[month % 4], month < 2 ? 'open' : 'completed', new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - month, Math.min(8, now.getUTCDate()))).toISOString()).lastInsertRowid);
-          for (const [productId, quantity] of [[productIds[month % 3], 2 + month % 2], [productIds[4], month + 1]]) {
-            const product = required('products', productId);
-            db.prepare('UPDATE products SET stock=stock-? WHERE id=?').run(quantity, productId);
-            db.prepare('INSERT INTO order_items(order_id,product_id,product_name,sku,quantity,unit_price_cents) VALUES(?,?,?,?,?,?)').run(orderId, productId, product.name, product.sku, quantity, product.price_cents);
-          }
-        }
-      }
-      db.exec('PRAGMA user_version=1');
-    });
-  }
-  return { db, saveCustomer, saveProduct, createOrder, changeOrderStatus, remove, state };
+  const api = { db, saveCustomer, saveProduct, createOrder, changeOrderStatus, createQuote, convertQuote, rejectQuote, saveTime, billTime, issueInvoice, invoice, addPayment, reversePayment, cancelInvoice, saveSettings, settings, remove, state };
+  try { transaction(() => { if (initializeSchema(db) && seed) seedDemo(api); }); } catch (error) { db.close(); throw error; }
+  return api;
 }

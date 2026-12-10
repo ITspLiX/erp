@@ -3,9 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { createStore, InputError } from './store.mjs';
+import { period, ledgerCsv, taxCsv, taxSummary, datevCsv } from './exports.mjs';
+import { documentHtml } from './documents.mjs';
 
 const publicRoot = new URL('../public/', import.meta.url);
-const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'] };
+const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/calculations.js': ['calculations.js', 'text/javascript; charset=utf-8'], '/print.js': ['print.js', 'text/javascript; charset=utf-8'], '/documents.css': ['documents.css', 'text/css; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'] };
 const maxBody = 64 * 1024;
 async function body(req) {
   if ((req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') throw new InputError('JSON wird erwartet.', 415);
@@ -38,6 +40,37 @@ export function createApp({ databasePath = resolve('data/erp.sqlite'), seed = tr
       const url = new URL(req.url, origin);
       if (req.method === 'GET' && url.pathname === '/health') return json(200, { ok: true });
       if (req.method === 'GET' && url.pathname === '/api/state') return json(200, store.state());
+      if (req.method === 'PUT' && url.pathname === '/api/settings') return json(200, store.saveSettings(await body(req)));
+      if (req.method === 'GET' && url.pathname === '/api/tax-summary') return json(200, taxSummary(store, period(url.searchParams.get('from'), url.searchParams.get('to'))));
+      const exportMatch = /^\/api\/exports\/(datev|ledger|tax|data)$/.exec(url.pathname);
+      if (req.method === 'GET' && exportMatch) {
+        const kind = exportMatch[1], range = period(url.searchParams.get('from'), url.searchParams.get('to'));
+        const data = kind === 'datev' ? datevCsv(store, range) : kind === 'ledger' ? ledgerCsv(store, range) : kind === 'tax' ? taxCsv(store, range) : JSON.stringify({ schema_version: 2, exported_at: new Date().toISOString(), data: store.state() }, null, 2);
+        res.writeHead(200, { 'Content-Type': kind === 'data' ? 'application/json; charset=utf-8' : `text/csv; charset=${kind === 'datev' ? 'windows-1252' : 'utf-8'}`, 'Content-Disposition': `attachment; filename="${kind === 'datev' ? 'EXTF_Buchungsstapel' : 'Kontor_' + kind}_${range.from}_${range.to}.${kind === 'data' ? 'json' : 'csv'}"`, 'Cache-Control': 'no-store' }); return res.end(data);
+      }
+      const documentMatch = /^\/documents\/(quotes|invoices|cancellations)\/(\d+)$/.exec(url.pathname);
+      if (req.method === 'GET' && documentMatch) {
+        const html = documentHtml(store, documentMatch[1], Number(documentMatch[2]), url.searchParams.get('reminder') === '1');
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(html);
+      }
+      const operation = /^\/api\/(quotes|orders|invoices|payments)\/(\d+)\/(convert|reject|invoice|payments|cancel|reverse)$/.exec(url.pathname);
+      if (req.method === 'POST' && operation) {
+        const [, resource, rawId, action] = operation, id = Number(rawId), data = await body(req);
+        let result;
+        if (resource === 'quotes' && action === 'convert') result = store.convertQuote(id);
+        else if (resource === 'quotes' && action === 'reject') result = store.rejectQuote(id);
+        else if (resource === 'orders' && action === 'invoice') result = store.issueInvoice(id, data);
+        else if (resource === 'invoices' && action === 'payments') result = store.addPayment(id, data);
+        else if (resource === 'invoices' && action === 'cancel') result = store.cancelInvoice(id, data.reason);
+        else if (resource === 'payments' && action === 'reverse') result = store.reversePayment(id, data.reason);
+        else throw new InputError('Nicht gefunden.', 404);
+        return json(200, { id: result });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/time-entries/bill') return json(201, { id: store.billTime((await body(req)).ids) });
+      if (req.method === 'POST' && url.pathname === '/api/quotes') return json(201, { id: store.createQuote(await body(req)) });
+      if (req.method === 'POST' && url.pathname === '/api/time-entries') return json(201, { id: store.saveTime(await body(req)) });
+      const timeMatch = /^\/api\/time-entries\/(\d+)$/.exec(url.pathname);
+      if (req.method === 'DELETE' && timeMatch) { store.remove('time-entries', Number(timeMatch[1])); return json(200, { ok: true }); }
       if (['GET', 'HEAD'].includes(req.method) && assets[url.pathname]) {
         const [file, type] = assets[url.pathname];
         const data = await readFile(new URL(file, publicRoot));
@@ -62,6 +95,7 @@ export function createApp({ databasePath = resolve('data/erp.sqlite'), seed = tr
       throw new InputError('Diese Aktion ist nicht verfügbar.', 405);
     } catch (error) {
       if (error instanceof InputError) return json(error.status, { error: error.message });
+      if (error instanceof RangeError) return json(400, { error: error.message });
       if (error.message?.includes('UNIQUE constraint')) return json(409, { error: 'Diese Artikelnummer ist bereits vergeben.' });
       if (error.message?.includes('FOREIGN KEY constraint')) return json(409, { error: 'Dieser Eintrag wird noch in Aufträgen verwendet und kann nicht gelöscht werden.' });
       if (error.message?.includes('CHECK constraint')) return json(400, { error: 'Ein Wert liegt außerhalb des zulässigen Bereichs.' });

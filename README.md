@@ -1,20 +1,24 @@
 # Kontor ERP
 
-A small, self-contained ERP portfolio project for managing customers, products, inventory and sales orders. Built with Node.js 24, SQLite and plain JavaScript. No runtime dependencies, build step or external services.
+Ein kleines ERP als Portfolio-Projekt für deutsche **Dienstleister und IT-Service-Betriebe**. Kunden, Angebote, Leistungszeiten, Aufträge, Rechnungen und Buchhaltungsexporte in einem lokalen Arbeitsbereich. Node.js 24, SQLite und JavaScript – ohne npm-Abhängigkeiten und ohne Build-Schritt.
 
-The interface is in German. The application runs locally, including through Docker Compose. Publishing this repository does **not** deploy an application.
+Die Oberfläche ist deutsch. Die Anwendung läuft lokal, auch mit Docker Compose. Das öffentliche Repository veröffentlicht ausschließlich den Quellcode; es wird kein Dienst deployt.
 
-## Features
+## Funktionen
 
-- **Dashboard:** order value, open orders, customer count, low-stock alerts and a six-month order chart.
-- **Customers:** create, edit, search and delete customer records.
-- **Products and inventory:** unique SKUs, categories, prices, stock levels and reorder thresholds.
-- **Orders:** multiple line items, automatic stock booking, completion and cancellation with stock restoration.
-- **Historical prices:** order lines preserve product names, SKUs and prices at the time of ordering.
-- **Persistent data:** SQLite storage and a named Docker volume.
-- **Demo workspace:** fictional customers, products and orders are created once on the first start.
+- **Übersicht:** offene Posten, ungebuchte Minuten, offene Angebote und Aufträge.
+- **Kunden:** Rechnungsanschrift im deutschen Inland, Kontaktinformationen und Debitorenkonto.
+- **Katalog:** Stundenleistungen, Pauschalen und Lagerartikel; Nettopreise, 19/7 Prozent oder Steuerbefreiungsgrund.
+- **Angebote:** Gültigkeit und Preis-Snapshots; Übernahme in einen Auftrag ohne doppelte Lagerbuchung.
+- **Zeiten:** konkrete Tätigkeit, Kunde und exakte Minuten. Ausgewählte Zeiten desselben Kunden einmalig in einen Auftrag übernehmen.
+- **Aufträge:** Leistungszeitraum, Brutto-/Nettoausweis und transaktionale Lagerbuchung. Storno bucht Waren einmalig zurück.
+- **Rechnungen:** jährliche fortlaufende Nummern, vollständige Daten-Snapshots, Zahlungsziel, Teilzahlungen, Zahlungserinnerung und separate Stornobelege. Originalbelege bleiben unverändert.
+- **Steuerregelung:** Regelbesteuerung oder manuell gewählte Kleinunternehmerregelung mit §-19-Hinweis. Cent-Rundung pro Position und Steuersatzgruppe.
+- **Steuerberatung:** DATEV-EXTF-Export für Ausgangsrechnungen/Stornos, Beleg-CSV, Umsatzsteuerübersicht und vollständiger JSON-Export.
+- **Druck:** Angebot, Rechnung, Storno und Erinnerung im Browser drucken oder als PDF speichern.
+- **Persistenz:** SQLite, Transaktionen, technisches Änderungsprotokoll und Docker-Volume. Fiktive Beispieldaten werden beim ersten Start einmalig angelegt.
 
-## Quick start with Docker
+## Start mit Docker
 
 ```bash
 git clone https://github.com/ITspLiX/erp.git
@@ -22,68 +26,68 @@ cd erp
 docker compose up --build
 ```
 
-Open **http://localhost:8080**.
+Öffnen: **http://localhost:8080**. Der Container läuft als Benutzer `node`; der veröffentlichte Port ist an `127.0.0.1` gebunden. `docker compose down` stoppt die Umgebung, das benannte Volume `erp-data` bleibt erhalten. Kein `down -v` verwenden, wenn Daten erhalten bleiben sollen.
 
-Stop with `Ctrl+C`, then run `docker compose down` to remove the container. The named `erp-data` volume retains the database for the next start. No application is deployed to an external server.
+## Start ohne Docker
 
-## Run without Docker
-
-Requires **Node.js 24.15 or newer within the 24.x release line**. SQLite is provided by Node's built-in `node:sqlite` module.
+Voraussetzung: Node.js **24.15 oder neuer innerhalb der 24.x-Reihe** mit integriertem `node:sqlite`.
 
 ```bash
 npm start
 ```
 
-Open **http://localhost:8080**. There is nothing to install: the project has no npm dependencies. The local database is created at `data/erp.sqlite` and is excluded from Git.
+Keine Installation von Abhängigkeiten nötig. Datenbank: `data/erp.sqlite`, aus Git ausgeschlossen. Für einen leeren Arbeitsbereich beim ersten Start `DEMO_DATA=0` in der Prozessumgebung setzen. Es gibt keine automatische Datenrücksetzung.
 
-## Tests
+## Demo-Ablauf
+
+1. Unter **Unternehmen** die fiktiven Firmendaten ansehen und bei Bedarf anpassen.
+2. Kunde und Stundenleistung auswählen; ein Angebot erstellen und übernehmen oder eine Tätigkeit unter **Zeiterfassung** erfassen.
+3. Ungebuchte Zeiten eines Kunden auswählen und in einen Auftrag übernehmen.
+4. Im Auftrag **Rechnung erstellen** wählen, Leistungszeitraum prüfen und den Musterbeleg ausstellen.
+5. Zahlung erfassen oder eine fehlerhafte Zahlung durch Gegenbuchung korrigieren. Storno ist nur ohne verbleibende Zahlungsbuchung möglich; echte Erstattungen werden nicht unterstützt.
+6. Unter **Buchhaltung & Export** einen Zeitraum wählen und die Übergabe vorbereiten. DATEV benötigt Berater-/Mandantennummer sowie abgestimmte Konten.
+
+Eine Rechnungsstornierung storniert den Beleg, nicht den Auftrag oder das Lager. Ein offener Auftrag kann anschließend separat storniert werden. Abgeschlossene Aufträge werden nicht wieder geöffnet. Angebote reservieren keinen Bestand. Historische Preise bleiben bei Katalogänderungen erhalten.
+
+## Schnittstellen und Grenzen
+
+Dies ist eine **lokale Portfolio-Demo mit fiktiven Daten**, keine produktive Finanzbuchhaltung. Keine Authentifizierung oder Mehrbenutzerverwaltung; nicht öffentlich betreiben. Keine Zusage zu GoBD- oder steuerrechtlicher Konformität. Die technische Unveränderlichkeit von Belegen ersetzt kein vollständiges Archivierungs- und Berechtigungskonzept.
+
+DATEV ist ein implementierter Dateiexport, kein getesteter DATEV-Import und keine zertifizierte Cloudanbindung. Nur Ausgangsbelege und Stornos; keine Zahlungs-, Eingangs- oder Vorsteuerbuchungen. Die USt-Übersicht nach Belegdatum ist keine vollständige USt-Voranmeldung. **Keine direkte ELSTER-/ERiC-Übermittlung.** Druck/PDF ist **keine strukturierte E-Rechnung nach EN 16931**; XRechnung/ZUGFeRD fehlen. Geschäftsvorgänge mit Auslandsbezug, Reverse Charge und automatische Kleinunternehmer-Prüfung sind nicht enthalten.
+
+Details, Konfiguration und offizielle Quellen: [Buchhaltungsschnittstellen](docs/integrations.md). Technische Endpunkte: [API](docs/API.md).
+
+## Bestehende Daten aktualisieren
+
+Vor dem Upgrade die App stoppen und die SQLite-Datenbank beziehungsweise das Docker-Volume vollständig sichern. Eine Kopie separat auf Wiederherstellbarkeit prüfen. Beim Start migriert Version 2 eine V1-Datenbank in einer Transaktion. Bestände und historische Auftragssummen bleiben erhalten. Für alte Aufträge werden keine Steuerdaten erfunden; diese sind deshalb nicht fakturierbar. Ein Downgrade auf V1 ist nur mit dem vorherigen Backup sinnvoll.
+
+Für ein Backup die Anwendung sauber stoppen und den vollständigen Datenordner sichern. Einen laufenden SQLite-Stand nicht durch Kopieren einer einzelnen Datei sichern. Der JSON-Export ist eine Datenausgabe und besitzt derzeit keinen Wiederherstellungsimport.
+
+## Entwicklung und Tests
 
 ```bash
 npm test
 ```
 
-The test suite exercises the application through real HTTP requests and SQLite databases. It covers:
+19 automatisierte Tests prüfen HTTP-Routen, Eingabegrenzen und Origin-Schutz, persistente Speicherung, Transaktions-Rollback, Lagerkonkurrenz, historische Preise, USt-Rundung, exakte Minuten, Angebotsübernahme, Rechnungs-Snapshots, Zahlungen/Korrekturen, Stornos, HTML-Escaping, EXTF-Feldstruktur/Zeichensatz und V1-Migration.
 
-- Serving the UI, demo data, health endpoint and security headers.
-- Exact integer-cent calculations and historical price snapshots.
-- Duplicate order lines and stock restoration on cancellation.
-- Atomic rollback when any order line has insufficient stock.
-- Competing orders without overselling inventory.
-- Editing records and protecting references from deletion.
-- Final order states that cannot be reopened.
-- Invalid input, duplicate SKUs, missing records and request-size limits.
-- Rejected cross-origin writes and persistence across restarts.
-
-## How it works
-
-```mermaid
-flowchart LR
-    UI[Browser: HTML, CSS, JavaScript] -->|JSON over local HTTP| API[Node.js HTTP server]
-    API --> Store[Validation and order transactions]
-    Store --> DB[(SQLite)]
-```
+Geprüft mit Node.js 24.21.0. Docker-Ausführung und visuelle Browserprüfung wurden in dieser Umgebung nicht durchgeführt. Ein echter DATEV-Import oder eine ELSTER-Übermittlung ist nicht Bestandteil der Tests.
 
 ```text
-public/            Interface, styling and browser logic
-src/server.mjs     HTTP routes, static assets and request boundaries
-src/store.mjs      SQLite schema, transactions and business rules
-test/              HTTP and persistence tests
-Dockerfile         Non-root Node.js container
-compose.yaml       Local port binding and persistent volume
+public/             Oberfläche und gemeinsame Cent-Berechnung
+src/server.mjs      HTTP-Routen und Sicherheitsgrenzen
+src/store.mjs       Geschäftsregeln und Transaktionen
+src/schema.mjs      Schema und V1-Migration
+src/exports.mjs     DATEV-, CSV- und Steuerübersicht
+src/documents.mjs   Druckansichten aus Beleg-Snapshots
+docs/               API und Schnittstellenumfang
+test/               HTTP- und Fachlogiktests
+Dockerfile          Node-Container ohne Root-Benutzer
+compose.yaml        Lokale Portbindung und persistentes Volume
 ```
 
-Creating an order books inventory immediately. A cancellation restores it exactly once; completing an order leaves its booking intact. Completed or cancelled orders cannot be reopened. If one item cannot be supplied, the whole transaction is rolled back.
+Beträge werden in ganzen Cent gespeichert, Zeiten als rationale Minuten statt gerundeter Dezimalstunden. SQL-Eingaben verwenden gebundene Parameter. Rechnungen, Stornos, Zahlungen und Protokolleinträge sind gegen UPDATE/DELETE abgesichert. Große Datenmengen würden Pagination benötigen.
 
-Amounts are stored as integer cents. Customers and products referenced by an order cannot be deleted. All SQL input values use bound parameters.
+## Lizenz
 
-## Scope
-
-This is a **single-user, local portfolio demo**, not a production or accounting system. It has no authentication, invoicing or tax calculation. Docker Compose binds the published port to `127.0.0.1`; use fictional data. The interface loads the demo dataset in one request, so large datasets would need pagination.
-
-The application has been tested on Node.js 24. Container execution and visual browser QA require Docker and browser access respectively; they are not implied by the API tests.
-
-## License
-
-MIT © 2026 Christian Scherer. See [LICENSE](LICENSE).
-
-Built-in SQLite API: [Node.js 24 documentation](https://nodejs.org/docs/latest-v24.x/api/sqlite.html).
+MIT © 2026 Christian Scherer. Siehe [LICENSE](LICENSE).

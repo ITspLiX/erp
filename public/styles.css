@@ -1600,6 +1600,26 @@ dialog::backdrop {
   }
 }
 
+/* Service workspace: the same visual language, with room for nine sections. */
+.sidebar { overflow-y:auto; }
+.sidebar nav { flex-shrink:0; }
+.sidebar-bottom { margin-top:auto; }
+.workflow { display:flex; flex-wrap:wrap; gap:10px; padding:20px; }
+.workflow .button { text-decoration:none; }
+.settings-summary { padding:0 24px 24px; line-height:1.7; overflow-wrap:anywhere; }
+.panel form { padding:0 24px 24px; }
+.panel form .workflow { padding:20px 0; }
+.totals { display:grid; gap:8px; padding:22px 0; margin-top:14px; border-top:1px solid var(--border,#e6e9e7); }
+.totals>span { display:flex; justify-content:space-between; gap:24px; }
+.totals>span:last-child { font-size:20px; padding-top:8px; }
+.panel+.panel { margin-top:22px; }
+.item-description { margin-top:8px; }
+.status.overdue { background:#fff0eb; color:#a13b24; }
+.status.partial { background:#fff5da; color:#806009; }
+#export-results { margin-top:20px; }
+.order-line .button { padding:10px; }
+@media(max-width:700px) { .sidebar nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); } .nav-item { justify-content:center; text-align:center; font-size:11px; min-height:40px; padding:7px; } .settings-summary { padding:0 16px 16px; } .workflow { padding:16px; } }
+
 @media(prefers-reduced-motion:no-preference) {
   button {
     transition:background .15s,color .15s
