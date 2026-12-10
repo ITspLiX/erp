@@ -4,6 +4,16 @@ Ein kleines ERP als Portfolio-Projekt für deutsche **Dienstleister und IT-Servi
 
 Die Oberfläche ist deutsch. Die Anwendung läuft lokal, auch mit Docker Compose. Das öffentliche Repository veröffentlicht ausschließlich den Quellcode; es wird kein Dienst deployt.
 
+## Programmablaufplan
+
+![Kontor ERP – Programmablaufplan](docs/diagrams/programmablaufplan.svg)
+
+[SVG öffnen](docs/diagrams/programmablaufplan.svg) · [Mermaid-Quelldatei](docs/diagrams/programmablaufplan.mmd)
+
+Angebote reservieren keinen Bestand; erst ihre Übernahme erzeugt einen Auftrag. Zeiten werden nur einmal gebucht. Exporte sind keine direkte ELSTER-Übermittlung; Druckansichten sind keine strukturierten E-Rechnungen.
+
+Grundlage: [`src/server.mjs`](src/server.mjs), [`src/store.mjs`](src/store.mjs), [`src/schema.mjs`](src/schema.mjs), [`src/exports.mjs`](src/exports.mjs).
+
 ## Funktionen
 
 - **Übersicht:** offene Posten, ungebuchte Minuten, offene Angebote und Aufträge.
