@@ -7,7 +7,7 @@ import { period, ledgerCsv, taxCsv, taxSummary, datevCsv } from './exports.mjs';
 import { documentHtml } from './documents.mjs';
 
 const publicRoot = new URL('../public/', import.meta.url);
-const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/calculations.js': ['calculations.js', 'text/javascript; charset=utf-8'], '/print.js': ['print.js', 'text/javascript; charset=utf-8'], '/documents.css': ['documents.css', 'text/css; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'] };
+const assets = { '/customer-ledger.js': ['customer-ledger.js', 'text/javascript; charset=utf-8'], '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/calculations.js': ['calculations.js', 'text/javascript; charset=utf-8'], '/print.js': ['print.js', 'text/javascript; charset=utf-8'], '/documents.css': ['documents.css', 'text/css; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'] };
 const maxBody = 64 * 1024;
 async function body(req) {
   if ((req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') throw new InputError('JSON wird erwartet.', 415);

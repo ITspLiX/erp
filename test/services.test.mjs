@@ -84,9 +84,22 @@ test('v1 databases migrate without inventing historical VAT or losing stock',t=>
 });
 test('new HTTP workflows, exports and document routes operate together',async t=>{
   const app=createApp({databasePath:':memory:',seed:true});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');t.after(async()=>{await new Promise(r=>app.server.close(r));app.store.db.close();});const base=`http://127.0.0.1:${app.server.address().port}`;
-  for(const path of ['/calculations.js','/print.js','/documents.css','/documents/invoices/1','/api/exports/ledger','/api/exports/tax','/api/exports/data','/api/tax-summary'])assert.equal((await fetch(base+path)).status,200,path);
+  for(const path of ['/customer-ledger.js','/calculations.js','/print.js','/documents.css','/documents/invoices/1','/api/exports/ledger','/api/exports/tax','/api/exports/data','/api/tax-summary'])assert.equal((await fetch(base+path)).status,200,path);
   const state=app.store.state(),customer_id=state.customers[0].id,product_id=state.products.find(p=>p.kind==='service'&&p.unit==='Std.').id;
   const post=async(path,data)=>{const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});assert(r.ok,await r.clone().text());return r.json();};
   const time=await post('/api/time-entries',{customer_id,product_id,minutes:20,performed_on:today(),description:'HTTP-Test'}),order=await post('/api/time-entries/bill',{ids:[time.id]}),invoice=await post(`/api/orders/${order.id}/invoice`,{});
   await post(`/api/invoices/${invoice.id}/payments`,{amount_cents:1,paid_on:today()});assert.equal(app.store.invoice(invoice.id).paid_cents,1);
+});
+
+test('catalog type changes cannot corrupt inventory restoration or existing quote snapshots',t=>{
+  const {s,customer_id}=fixture(t);
+  const p=s.saveProduct({name:'Router',sku:'SAFE-HW',category:'Hardware',price_cents:5000,stock:1});
+  assert.throws(()=>s.saveProduct({kind:'service',unit:'Std.'},p),/Art eines verwendeten/);
+  const order=s.createOrder({customer_id,items:[{product_id:p,quantity:1}]});
+  assert.throws(()=>s.saveProduct({kind:'service',unit:'Std.'},p),/Art eines verwendeten/);
+  s.changeOrderStatus(order,'cancelled');assert.equal(s.state().products.find(x=>x.id===p).stock,1);
+  const quoted=s.saveProduct({name:'Geplantes Gerät',sku:'QUOTE-HW',category:'Hardware',price_cents:1000,stock:0});
+  s.createQuote({customer_id,items:[{product_id:quoted,quantity:1}]});assert.throws(()=>s.saveProduct({kind:'service',unit:'Std.'},quoted),/Art eines verwendeten/);
+  const unused=s.saveProduct({name:'Unbenutzt',sku:'UNUSED',category:'Hardware',price_cents:1000,stock:0});
+  s.saveProduct({kind:'service',unit:'Std.'},unused);assert.equal(s.state().products.find(x=>x.id===unused).kind,'service');
 });

@@ -17,12 +17,13 @@ Grundlage: [`src/server.mjs`](src/server.mjs), [`src/store.mjs`](src/store.mjs),
 ## Funktionen
 
 - **Übersicht:** offene Posten, ungebuchte Minuten, offene Angebote und Aufträge.
-- **Kunden:** Rechnungsanschrift im deutschen Inland, Kontaktinformationen und Debitorenkonto.
+- **Kundenakte:** Rechnungsanschrift, Kontaktinformationen und Debitorenkonto zusammen mit allen Angeboten, Aufträgen, Rechnungen und ungebuchten Zeiten. Neue Vorgänge übernehmen den Kunden direkt aus seiner Akte.
 - **Katalog:** Stundenleistungen, Pauschalen und Lagerartikel; Nettopreise, 19/7 Prozent oder Steuerbefreiungsgrund.
 - **Angebote:** Gültigkeit und Preis-Snapshots; Übernahme in einen Auftrag ohne doppelte Lagerbuchung.
 - **Zeiten:** konkrete Tätigkeit, Kunde und exakte Minuten. Ausgewählte Zeiten desselben Kunden einmalig in einen Auftrag übernehmen.
 - **Aufträge:** Leistungszeitraum, Brutto-/Nettoausweis und transaktionale Lagerbuchung. Storno bucht Waren einmalig zurück.
 - **Rechnungen:** jährliche fortlaufende Nummern, vollständige Daten-Snapshots, Zahlungsziel, Teilzahlungen, Zahlungserinnerung und separate Stornobelege. Originalbelege bleiben unverändert.
+- **Offene Posten:** kombinierte Kunden-, Status- und Suchfilter, nach Fälligkeit sortierte Rechnungen sowie offene, überfällige und bezahlte Beträge der aktuellen Auswahl. Der Dashboard-Button führt direkt zu überfälligen Rechnungen.
 - **Steuerregelung:** Regelbesteuerung oder manuell gewählte Kleinunternehmerregelung mit §-19-Hinweis. Cent-Rundung pro Position und Steuersatzgruppe.
 - **Steuerberatung:** DATEV-EXTF-Export für Ausgangsrechnungen/Stornos, Beleg-CSV, Umsatzsteuerübersicht und vollständiger JSON-Export.
 - **Druck:** Angebot, Rechnung, Storno und Erinnerung im Browser drucken oder als PDF speichern.
@@ -51,13 +52,17 @@ Keine Installation von Abhängigkeiten nötig. Datenbank: `data/erp.sqlite`, aus
 ## Demo-Ablauf
 
 1. Unter **Unternehmen** die fiktiven Firmendaten ansehen und bei Bedarf anpassen.
-2. Kunde und Stundenleistung auswählen; ein Angebot erstellen und übernehmen oder eine Tätigkeit unter **Zeiterfassung** erfassen.
+2. Unter **Kunden** eine **Kundenakte** öffnen. Von dort ein Angebot oder einen Auftrag erstellen oder eine Tätigkeit erfassen; der Kunde ist vorausgewählt.
 3. Ungebuchte Zeiten eines Kunden auswählen und in einen Auftrag übernehmen.
 4. Im Auftrag **Rechnung erstellen** wählen, Leistungszeitraum prüfen und den Musterbeleg ausstellen.
 5. Zahlung erfassen oder eine fehlerhafte Zahlung durch Gegenbuchung korrigieren. Storno ist nur ohne verbleibende Zahlungsbuchung möglich; echte Erstattungen werden nicht unterstützt.
 6. Unter **Buchhaltung & Export** einen Zeitraum wählen und die Übergabe vorbereiten. DATEV benötigt Berater-/Mandantennummer sowie abgestimmte Konten.
 
+Unter **Rechnungen** Kunden- und Zahlungsstatusfilter kombinieren. Die Summen beziehen sich auf die angezeigte Auswahl; stornierte Belege zählen nicht mit. „Überfällig“ bedeutet hier ausschließlich: ein Restbetrag ist offen und das gespeicherte Fälligkeitsdatum liegt vor dem heutigen Berliner Datum. Das ersetzt keine rechtliche Verzugsprüfung. Über die Kundenakte lassen sich ungebuchte Zeiten desselben Kunden direkt auswählen und in einen Auftrag übernehmen.
+
 Eine Rechnungsstornierung storniert den Beleg, nicht den Auftrag oder das Lager. Ein offener Auftrag kann anschließend separat storniert werden. Abgeschlossene Aufträge werden nicht wieder geöffnet. Angebote reservieren keinen Bestand. Historische Preise bleiben bei Katalogänderungen erhalten.
+
+Die Art eines Katalogeintrags mit vorhandenem Bestand oder Verwendung in Angeboten, Aufträgen oder Zeiten ist gegen nachträglichen Wechsel zwischen Ware und Dienstleistung geschützt. Dafür einen neuen Eintrag anlegen; Preisänderungen bleiben weiterhin möglich.
 
 ## Schnittstellen und Grenzen
 
@@ -79,7 +84,7 @@ Für ein Backup die Anwendung sauber stoppen und den vollständigen Datenordner 
 npm test
 ```
 
-19 automatisierte Tests prüfen HTTP-Routen, Eingabegrenzen und Origin-Schutz, persistente Speicherung, Transaktions-Rollback, Lagerkonkurrenz, historische Preise, USt-Rundung, exakte Minuten, Angebotsübernahme, Rechnungs-Snapshots, Zahlungen/Korrekturen, Stornos, HTML-Escaping, EXTF-Feldstruktur/Zeichensatz und V1-Migration.
+24 automatisierte Tests prüfen HTTP-Routen, Eingabegrenzen und Origin-Schutz, persistente Speicherung, Transaktions-Rollback, Lagerkonkurrenz, historische Preise, USt-Rundung, exakte Minuten, Angebotsübernahme, Rechnungs-Snapshots, Zahlungen/Korrekturen, Stornos, HTML-Escaping, EXTF-Feldstruktur/Zeichensatz und V1-Migration. Zusätzliche Prüfungen decken kombinierte Rechnungsfilter, Kundenakten trotz umbenannter Kunden, ungebuchte Zeitensummen und den Schutz verwendeter Artikelarten ab.
 
 Geprüft mit Node.js 24.21.0. Docker-Ausführung und visuelle Browserprüfung wurden in dieser Umgebung nicht durchgeführt. Ein echter DATEV-Import oder eine ELSTER-Übermittlung ist nicht Bestandteil der Tests.
 

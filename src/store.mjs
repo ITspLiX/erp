@@ -52,6 +52,10 @@ export function createStore(filename, { seed = true } = {}) {
   function saveProduct(data, id) {
     const merged = { ...(id === undefined ? {} : required('products', id)), ...data };
     const kind = merged.kind ?? 'goods', vat_rate = merged.vat_rate ?? 19, unit = merged.unit ?? (kind === 'service' ? 'Std.' : 'Stk.');
+    if (id !== undefined && kind !== required('products', id).kind) {
+      const used = db.prepare('SELECT 1 FROM order_items WHERE product_id=? UNION ALL SELECT 1 FROM time_entries WHERE product_id=? UNION ALL SELECT 1 FROM quotes,json_each(quotes.items) item WHERE json_extract(item.value,\'$.product_id\')=? LIMIT 1').get(id,id,id);
+      if (required('products', id).stock > 0 || used) throw new InputError('Die Art eines verwendeten Artikels oder eines Artikels mit Bestand kann nicht geändert werden. Bitte einen neuen Katalogeintrag anlegen.', 409);
+    }
     if (!['goods', 'service'].includes(kind) || !['Stk.', 'Std.', 'Pausch.'].includes(unit) || (kind === 'goods' && unit !== 'Stk.')) throw new InputError('Bitte eine gültige Leistungsart und Einheit wählen.');
     if (![0, 7, 19].includes(vat_rate)) throw new InputError('Unterstützt werden 19 %, 7 % und steuerfreie Positionen.');
     const reason = text(merged.tax_reason ?? '', 'Steuerbefreiungsgrund', 240, true);
