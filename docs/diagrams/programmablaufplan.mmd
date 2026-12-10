@@ -1,0 +1,22 @@
+flowchart TD
+  A["SQLite öffnen, Schema migrieren und Oberfläche starten"]
+  B["Firmendaten, Kunden und Leistungskatalog pflegen"]
+  C["Angebot / erfasste Zeiten / direkter Auftrag"]
+  D["Eingaben, Steuerregelung und Bestand prüfen"]
+  E["Auftrag atomar speichern und Warenbestand buchen"]
+  F["Rechnung mit unveränderlichem Snapshot ausstellen"]
+  G{"Zahlung oder Storno?"}
+  H["Teilzahlung erfassen oder Fehlbuchung korrigieren"]
+  I["Bei Zahlstand 0 separaten Stornobeleg erstellen"]
+  J["Druckansicht und Buchhaltungsexporte erstellen"]
+  A --> B
+  B --> C
+  C --> D
+  D -->|"Gültig"| E
+  E -->|"Fakturierung"| F
+  F --> G
+  G -->|"Zahlung"| H
+  G -->|"Storno"| I
+  F -->|"Export / Druck"| J
+  H --> J
+  I --> J
