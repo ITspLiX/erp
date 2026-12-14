@@ -1,4 +1,8 @@
-# Kontor ERP
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Kontor ERP – ERP für Dienstleister und IT-Service-Betriebe: Kunden, Angebote, Zeiten, Aufträge, Rechnungen und DATEV-Export, lokal in Docker" width="100%">
+</p>
+
+<p align="center"><a href="#funktionen">Funktionen</a> · <a href="#start-mit-docker">Start mit Docker</a> · <a href="#arbeitsablauf">Arbeitsablauf</a> · <a href="#schnittstellen-und-grenzen">Grenzen</a> · <a href="#entwicklung-und-tests">Entwicklung</a></p>
 
 Ein ERP für deutsche **Dienstleister und IT-Service-Betriebe**. Kunden, Angebote, Leistungszeiten, Aufträge, Rechnungen und Buchhaltungsexporte in einem lokalen Arbeitsbereich. Node.js 24, SQLite und JavaScript – ohne npm-Abhängigkeiten und ohne Build-Schritt.
 
