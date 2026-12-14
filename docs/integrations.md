@@ -27,7 +27,7 @@ Offizielle Informationen: [ELSTER für Softwareentwickler](https://www.elster.de
 - Ausgangsbelege CSV: einzelne Steuergruppen pro Beleg mit Netto/USt/Brutto und negativem Storno.
 - Umsatzsteuer CSV: Übersicht für den gewählten Zeitraum mit ausdrücklichem Umfangshinweis.
 - JSON: vollständiger aktueller Stand einschließlich Rechnungs-Snapshots und Zahlungen, unabhängig vom Datumsfilter. Kein automatischer Import oder Backup-Restore implementiert.
-- Druckansichten für Angebot, Rechnung, Storno und Zahlungserinnerung; PDF über den Browserdialog. **Kein XRechnung-/ZUGFeRD-Export und keine strukturierte E-Rechnung nach EN 16931.**
+- Druckansichten für Angebot, Rechnung, Storno und Zahlungserinnerung; PDF zusätzlich direkt als Datei. **E-Rechnung:** UN/CEFACT CII nach EN 16931 (Spezifikationskennung `urn:cen.eu:en16931:2017`) als separate XML-Datei. Kein eingebettetes ZUGFeRD/Factur-X-PDF und keine XRechnung-CIUS (z. B. Leitweg-ID). Nicht mit dem KoSIT-Validator geprüft.
 
 Die allgemeinen CSV-Dateien verwenden UTF-8 mit BOM. Führende Formelzeichen werden für Tabellenprogramme neutralisiert. Exporte enthalten personenbezogene Daten und müssen entsprechend geschützt werden.
 
