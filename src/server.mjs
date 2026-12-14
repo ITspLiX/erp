@@ -5,6 +5,10 @@ import { resolve } from 'node:path';
 import { createStore, InputError } from './store.mjs';
 import { period, ledgerCsv, taxCsv, taxSummary, datevCsv } from './exports.mjs';
 import { documentHtml } from './documents.mjs';
+import { einvoiceXml } from './einvoice.mjs';
+import { invoicePdf } from './pdf.mjs';
+import { createDispatcher } from './dispatch.mjs';
+import { smtpConfig, sendMail } from './smtp.mjs';
 
 const publicRoot = new URL('../public/', import.meta.url);
 const assets = { '/customer-ledger.js': ['customer-ledger.js', 'text/javascript; charset=utf-8'], '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/calculations.js': ['calculations.js', 'text/javascript; charset=utf-8'], '/print.js': ['print.js', 'text/javascript; charset=utf-8'], '/documents.css': ['documents.css', 'text/css; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'] };
@@ -25,8 +29,23 @@ async function body(req) {
     });
   });
 }
-export function createApp({ databasePath = resolve('data/erp.sqlite'), seed = true } = {}) {
-  const store = createStore(databasePath, { seed });
+/**
+ * mailer: async ({to,subject,text,attachments}) => void. Standard: SMTP aus der Umgebung, sonst kein Versand.
+ * worker: Intervall in ms für Versand, Erinnerungen und Papierkorb-Bereinigung (0 = aus, z. B. in Tests).
+ */
+export function createApp({ databasePath = resolve('data/erp.sqlite'), seed = true, mailer, worker = 0, env = process.env } = {}) {
+  const store = createStore(databasePath, { seed }), dispatcher = createDispatcher(store);
+  const smtp = mailer === undefined ? smtpConfig(env) : null, send = mailer ?? (smtp ? message => sendMail(smtp, message) : null);
+  const mail = { configured: Boolean(send), from: smtp?.from ?? (mailer ? 'test' : '') };
+  let running = null;
+  /** Ein Durchlauf: abgelaufenen Papierkorb leeren, Erinnerungen einreihen, Warteschlange senden. Nie parallel. */
+  async function tick(now = Date.now()) {
+    if (running) return running;
+    running = (async () => { store.purgeExpired(now); if (!send) return 0; dispatcher.reminders(now); return dispatcher.process(send, now); })();
+    try { return await running; } finally { running = null; }
+  }
+  const timer = worker > 0 ? setInterval(() => tick().catch(error => console.error('Kontor-Worker:', error.message)), worker) : null;
+  timer?.unref();
   const server = http.createServer(async (req, res) => {
     const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -39,13 +58,31 @@ export function createApp({ databasePath = resolve('data/erp.sqlite'), seed = tr
       if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin && req.headers.origin !== origin.origin) throw new InputError('Die Anfrage stammt nicht aus diesem Arbeitsbereich.', 403);
       const url = new URL(req.url, origin);
       if (req.method === 'GET' && url.pathname === '/health') return json(200, { ok: true });
-      if (req.method === 'GET' && url.pathname === '/api/state') return json(200, store.state());
+      if (req.method === 'GET' && url.pathname === '/api/state') return json(200, { ...store.state(), mail });
+      const fileMatch = /^\/documents\/invoices\/(\d+)\/(einvoice|pdf)$/.exec(url.pathname);
+      if (req.method === 'GET' && fileMatch) {
+        const invoice = store.invoice(Number(fileMatch[1])), name = invoice.number.replace(/[^A-Za-z0-9_-]/g, '_'), reminder = url.searchParams.get('reminder') === '1';
+        if (reminder && (invoice.cancellation || invoice.remaining_cents <= 0)) throw new InputError('Für diesen Beleg ist keine Zahlung offen.', 409);
+        const data = fileMatch[2] === 'einvoice' ? Buffer.from(einvoiceXml(invoice), 'utf8') : invoicePdf(invoice, { reminder });
+        res.writeHead(200, { 'Content-Type': fileMatch[2] === 'einvoice' ? 'application/xml; charset=utf-8' : 'application/pdf', 'Content-Disposition': `attachment; filename="${reminder ? 'Zahlungserinnerung_' : ''}${name}.${fileMatch[2] === 'einvoice' ? 'xml' : 'pdf'}"`, 'Content-Length': data.length, 'Cache-Control': 'no-store' });
+        return res.end(data);
+      }
+      const sendMatch = /^\/api\/invoices\/(\d+)\/send$/.exec(url.pathname);
+      if (req.method === 'POST' && sendMatch) {
+        if (!send) throw new InputError('Der E-Mail-Versand ist nicht eingerichtet. Bitte SMTP_HOST und SMTP_FROM setzen (siehe README).', 409);
+        const id = dispatcher.queue(Number(sendMatch[1]), (await body(req)).recipient);
+        tick().catch(error => console.error('Kontor-Worker:', error.message));
+        return json(202, { id });
+      }
+      const trashMatch = /^\/api\/trash\/(customers|products|time-entries)\/(\d+)(\/restore)?$/.exec(url.pathname);
+      if (trashMatch && req.method === 'POST' && trashMatch[3]) { store.restore(trashMatch[1], Number(trashMatch[2])); return json(200, { ok: true }); }
+      if (trashMatch && req.method === 'DELETE' && !trashMatch[3]) { store.purge(trashMatch[1], Number(trashMatch[2])); return json(200, { ok: true }); }
       if (req.method === 'PUT' && url.pathname === '/api/settings') return json(200, store.saveSettings(await body(req)));
       if (req.method === 'GET' && url.pathname === '/api/tax-summary') return json(200, taxSummary(store, period(url.searchParams.get('from'), url.searchParams.get('to'))));
       const exportMatch = /^\/api\/exports\/(datev|ledger|tax|data)$/.exec(url.pathname);
       if (req.method === 'GET' && exportMatch) {
         const kind = exportMatch[1], range = period(url.searchParams.get('from'), url.searchParams.get('to'));
-        const data = kind === 'datev' ? datevCsv(store, range) : kind === 'ledger' ? ledgerCsv(store, range) : kind === 'tax' ? taxCsv(store, range) : JSON.stringify({ schema_version: 2, exported_at: new Date().toISOString(), data: store.state() }, null, 2);
+        const data = kind === 'datev' ? datevCsv(store, range) : kind === 'ledger' ? ledgerCsv(store, range) : kind === 'tax' ? taxCsv(store, range) : JSON.stringify({ schema_version: 3, exported_at: new Date().toISOString(), data: store.state() }, null, 2);
         res.writeHead(200, { 'Content-Type': kind === 'data' ? 'application/json; charset=utf-8' : `text/csv; charset=${kind === 'datev' ? 'windows-1252' : 'utf-8'}`, 'Content-Disposition': `attachment; filename="${kind === 'datev' ? 'EXTF_Buchungsstapel' : 'Kontor_' + kind}_${range.from}_${range.to}.${kind === 'data' ? 'json' : 'csv'}"`, 'Cache-Control': 'no-store' }); return res.end(data);
       }
       const documentMatch = /^\/documents\/(quotes|invoices|cancellations)\/(\d+)$/.exec(url.pathname);
@@ -105,12 +142,13 @@ export function createApp({ databasePath = resolve('data/erp.sqlite'), seed = tr
   });
   server.requestTimeout = 15_000;
   server.headersTimeout = 10_000;
-  return { server, store };
+  server.on('close', () => { if (timer) clearInterval(timer); });
+  return { server, store, dispatcher, tick };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const port = Number(process.env.PORT ?? 8080);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be between 1 and 65535.');
-  const app = createApp({ databasePath: process.env.DATABASE_PATH ?? resolve('data/erp.sqlite'), seed: process.env.DEMO_DATA !== '0' });
+  const app = createApp({ databasePath: process.env.DATABASE_PATH ?? resolve('data/erp.sqlite'), seed: process.env.DEMO_DATA !== '0', worker: 60_000 });
   app.server.listen(port, process.env.HOST ?? '127.0.0.1', () => console.log(`Kontor ERP: http://localhost:${port}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => app.server.close(() => { app.store.db.close(); process.exit(0); }));
 }

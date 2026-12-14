@@ -5,6 +5,10 @@ import { InputError, text, integer, day, today, plusDays, email, germanAddress, 
 import { initializeSchema, defaultSettings } from './schema.mjs';
 import { quantityParts, lineAmount, calculateTotals } from '../public/calculations.js';
 import { seedDemo } from './seed.mjs';
+import { companyCheck } from './company.mjs';
+
+export const TRASH_DAYS = 30;
+const TRASHABLE = { customers: 'customers', products: 'products', 'time-entries': 'time_entries' };
 export { InputError } from './domain.mjs';
 
 export function createStore(filename, { seed = true } = {}) {
@@ -19,9 +23,10 @@ export function createStore(filename, { seed = true } = {}) {
     catch (error) { db.exec('ROLLBACK'); throw error; }
     finally { inTransaction = false; }
   }
-  function required(table, id) {
+  function required(table, id, { trashed = false } = {}) {
     const row = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(integer(id, 'ID', 1, Number.MAX_SAFE_INTEGER));
-    if (!row) throw new InputError('Dieser Eintrag wurde nicht gefunden.', 404);
+    // Einträge im Papierkorb gelten für alle Arbeitsabläufe als nicht vorhanden.
+    if (!row || (!trashed && row.deleted_at)) throw new InputError('Dieser Eintrag wurde nicht gefunden.', 404);
     return row;
   }
   function audit(action, entity, id, detail = '') { db.prepare('INSERT INTO audit_events(created_at,action,entity,entity_id,detail) VALUES(?,?,?,?,?)').run(new Date().toISOString(), action, entity, id, detail); }
@@ -33,7 +38,7 @@ export function createStore(filename, { seed = true } = {}) {
   }
   function saveSettings(data) {
     const merged = { ...settings(), ...data };
-    const result = { ...germanAddress(merged), name: text(merged.name, 'Firmenname', 180, true), email: email(merged.email), phone: text(merged.phone, 'Telefon', 50, true), tax_number: text(merged.tax_number, 'Steuernummer', 50, true), vat_id: text(merged.vat_id, 'USt-IdNr.', 11, true).toUpperCase(), iban: validateIban(merged.iban), bic: text(merged.bic, 'BIC', 11, true).toUpperCase(), vat_mode: merged.vat_mode, payment_days: integer(merged.payment_days, 'Zahlungsziel in Tagen', 0, 90), advisor_number: text(merged.advisor_number, 'DATEV-Beraternummer', 7, true), client_number: text(merged.client_number, 'DATEV-Mandantennummer', 5, true), chart: merged.chart, account_19: text(merged.account_19, 'Erlöskonto 19 %', 4, true), account_7: text(merged.account_7, 'Erlöskonto 7 %', 4, true), account_0: text(merged.account_0, 'Erlöskonto steuerfrei', 4, true) };
+    const result = { ...germanAddress(merged), name: text(merged.name, 'Firmenname', 180, true), email: email(merged.email), phone: text(merged.phone, 'Telefon', 50, true), tax_number: text(merged.tax_number, 'Steuernummer', 50, true), vat_id: text(merged.vat_id, 'USt-IdNr.', 11, true).toUpperCase(), iban: validateIban(merged.iban), bic: text(merged.bic, 'BIC', 11, true).toUpperCase(), vat_mode: merged.vat_mode, payment_days: integer(merged.payment_days, 'Zahlungsziel in Tagen', 0, 90), advisor_number: text(merged.advisor_number, 'DATEV-Beraternummer', 7, true), client_number: text(merged.client_number, 'DATEV-Mandantennummer', 5, true), chart: merged.chart, account_19: text(merged.account_19, 'Erlöskonto 19 %', 4, true), account_7: text(merged.account_7, 'Erlöskonto 7 %', 4, true), account_0: text(merged.account_0, 'Erlöskonto steuerfrei', 4, true), mail_subject: text(merged.mail_subject, 'Betreff der Rechnungsmail', 200).replace(/[\r\n]+/g, ' '), mail_body: text(merged.mail_body, 'Text der Rechnungsmail', 5000), reminder_subject: text(merged.reminder_subject, 'Betreff der Zahlungserinnerung', 200).replace(/[\r\n]+/g, ' '), reminder_body: text(merged.reminder_body, 'Text der Zahlungserinnerung', 5000) };
     if (result.vat_id && !/^DE\d{9}$/.test(result.vat_id)) throw new InputError('Die USt-IdNr. muss aus DE und neun Ziffern bestehen.');
     if (result.bic && !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(result.bic)) throw new InputError('Bitte eine gültige BIC eingeben.');
     if (!['standard', 'small_business'].includes(result.vat_mode)) throw new InputError('Ungültige Umsatzsteuerregelung.');
@@ -199,22 +204,64 @@ export function createStore(filename, { seed = true } = {}) {
       audit('invoice.cancelled', 'invoices', id, reason); return result;
     });
   }
+  /** Verschiebt einen unbenutzten Eintrag in den Papierkorb. Er bleibt TRASH_DAYS Tage wiederherstellbar. */
   function remove(resource, id) {
-    const table = { customers: 'customers', products: 'products', 'time-entries': 'time_entries' }[resource]; if (!table) throw new InputError('Nicht gefunden.', 404);
-    const row = required(table, id); if (table === 'time_entries' && row.order_id) throw new InputError('Bereits gebuchte Zeiten können nicht gelöscht werden.', 409);
-    db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
+    const table = TRASHABLE[resource]; if (!table) throw new InputError('Nicht gefunden.', 404);
+    return transaction(() => {
+      const row = required(table, id);
+      if (table === 'time_entries' && row.order_id) throw new InputError('Bereits gebuchte Zeiten können nicht gelöscht werden.', 409);
+      const used = table === 'customers'
+        ? db.prepare('SELECT 1 FROM orders WHERE customer_id=? UNION ALL SELECT 1 FROM quotes WHERE customer_id=? UNION ALL SELECT 1 FROM time_entries WHERE customer_id=? AND deleted_at IS NULL LIMIT 1').get(id, id, id)
+        : table === 'products' ? db.prepare("SELECT 1 FROM order_items WHERE product_id=? UNION ALL SELECT 1 FROM time_entries WHERE product_id=? AND deleted_at IS NULL UNION ALL SELECT 1 FROM quotes,json_each(quotes.items) item WHERE json_extract(item.value,'$.product_id')=? LIMIT 1").get(id, id, id) : null;
+      if (used) throw new InputError('Dieser Eintrag wird noch in Angeboten, Aufträgen oder Zeiten verwendet und kann nicht gelöscht werden.', 409);
+      db.prepare(`UPDATE ${table} SET deleted_at=? WHERE id=?`).run(new Date().toISOString(), id);
+      audit(`${table}.trashed`, table, id);
+    });
+  }
+  function restore(resource, id) {
+    const table = TRASHABLE[resource]; if (!table) throw new InputError('Nicht gefunden.', 404);
+    return transaction(() => {
+      const row = required(table, id, { trashed: true });
+      if (!row.deleted_at) throw new InputError('Dieser Eintrag liegt nicht im Papierkorb.', 409);
+      if (table === 'time_entries' && (required('customers', row.customer_id, { trashed: true }).deleted_at || required('products', row.product_id, { trashed: true }).deleted_at)) throw new InputError('Bitte zuerst Kunde und Leistung aus dem Papierkorb wiederherstellen.', 409);
+      db.prepare(`UPDATE ${table} SET deleted_at=NULL WHERE id=?`).run(id);
+      audit(`${table}.restored`, table, id);
+    });
+  }
+  /** Löscht einen Eintrag aus dem Papierkorb endgültig. Zeiten eines Kunden oder einer Leistung im Papierkorb werden mit entfernt. */
+  function purge(resource, id) {
+    const table = TRASHABLE[resource]; if (!table) throw new InputError('Nicht gefunden.', 404);
+    return transaction(() => {
+      const row = required(table, id, { trashed: true });
+      if (!row.deleted_at) throw new InputError('Nur Einträge im Papierkorb können endgültig gelöscht werden.', 409);
+      if (table !== 'time_entries') db.prepare(`DELETE FROM time_entries WHERE ${table === 'customers' ? 'customer_id' : 'product_id'}=? AND deleted_at IS NOT NULL AND order_id IS NULL`).run(id);
+      db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
+      audit(`${table}.purged`, table, id);
+    });
+  }
+  /** Entfernt alles, was länger als TRASH_DAYS Tage im Papierkorb liegt. */
+  function purgeExpired(now = Date.now()) {
+    const limit = new Date(now - TRASH_DAYS * 86400000).toISOString(); let count = 0;
+    for (const [resource, table] of [['time-entries', 'time_entries'], ['customers', 'customers'], ['products', 'products']])
+      for (const { id } of db.prepare(`SELECT id FROM ${table} WHERE deleted_at IS NOT NULL AND deleted_at<?`).all(limit)) { purge(resource, id); count++; }
+    return count;
+  }
+  function trash() {
+    const label = { customers: r => r.name, products: r => `${r.name} (${r.sku})`, time_entries: r => `${r.performed_on} · ${r.minutes} Min. · ${r.description}` };
+    return Object.entries(TRASHABLE).flatMap(([resource, table]) => db.prepare(`SELECT * FROM ${table} WHERE deleted_at IS NOT NULL`).all().map(r => ({ resource, id: r.id, label: label[table](r), deleted_at: r.deleted_at, purge_on: new Date(Date.parse(r.deleted_at) + TRASH_DAYS * 86400000).toISOString().slice(0, 10) })))
+      .sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
   }
   function state() {
     // shortcut: Load a small local demo dataset; paginate before use with large datasets.
     return {
-      today: today(), company: settings(), customers: db.prepare('SELECT * FROM customers ORDER BY name COLLATE NOCASE').all().map(c => ({ ...c, number: `KD-${String(c.id).padStart(5, '0')}`, debtor_account: c.debtor_account || String(10000 + c.id) })), products: db.prepare('SELECT * FROM products ORDER BY name COLLATE NOCASE').all(),
+      today: today(), company: settings(), company_check: companyCheck(settings()), trash: trash(), customers: db.prepare('SELECT * FROM customers WHERE deleted_at IS NULL ORDER BY name COLLATE NOCASE').all().map(c => ({ ...c, number: `KD-${String(c.id).padStart(5, '0')}`, debtor_account: c.debtor_account || String(10000 + c.id) })), products: db.prepare('SELECT * FROM products WHERE deleted_at IS NULL ORDER BY name COLLATE NOCASE').all(),
       orders: db.prepare('SELECT orders.*,customers.name AS customer_name FROM orders JOIN customers ON customers.id=orders.customer_id ORDER BY created_at DESC,id DESC').all().map(o => { const items = orderItems(o.id), totals = calculateTotals(items); return { ...o, number: o.number || `AU-${String(o.id).padStart(4, '0')}`, items, ...totals, total_cents: totals.net_cents, invoice_id: db.prepare('SELECT id FROM invoices WHERE order_id=?').get(o.id)?.id ?? null }; }),
       quotes: db.prepare('SELECT quotes.*,customers.name AS customer_name FROM quotes JOIN customers ON customers.id=quotes.customer_id ORDER BY quotes.id DESC').all().map(q => { const items = JSON.parse(q.items); return { ...q, items, ...calculateTotals(items) }; }),
-      time_entries: db.prepare('SELECT time_entries.*,customers.name AS customer_name FROM time_entries JOIN customers ON customers.id=time_entries.customer_id ORDER BY performed_on DESC,time_entries.id DESC').all().map(e => { const item = JSON.parse(e.item); return { ...e, item, amount_cents: lineAmount(item) }; }),
-      invoices: db.prepare('SELECT id FROM invoices ORDER BY id DESC').all().map(row => invoice(row.id)), audit: db.prepare('SELECT * FROM audit_events ORDER BY id DESC LIMIT 50').all(),
+      time_entries: db.prepare('SELECT time_entries.*,customers.name AS customer_name FROM time_entries JOIN customers ON customers.id=time_entries.customer_id WHERE time_entries.deleted_at IS NULL ORDER BY performed_on DESC,time_entries.id DESC').all().map(e => { const item = JSON.parse(e.item); return { ...e, item, amount_cents: lineAmount(item) }; }),
+      invoices: db.prepare('SELECT id FROM invoices ORDER BY id DESC').all().map(row => ({ ...invoice(row.id), dispatches: db.prepare('SELECT id,kind,recipient,state,attempts,error,created_at,sent_at FROM dispatches WHERE invoice_id=? ORDER BY id DESC').all(row.id) })), audit: db.prepare('SELECT * FROM audit_events ORDER BY id DESC LIMIT 50').all(),
     };
   }
-  const api = { db, saveCustomer, saveProduct, createOrder, changeOrderStatus, createQuote, convertQuote, rejectQuote, saveTime, billTime, issueInvoice, invoice, addPayment, reversePayment, cancelInvoice, saveSettings, settings, remove, state };
+  const api = { db, saveCustomer, saveProduct, createOrder, changeOrderStatus, createQuote, convertQuote, rejectQuote, saveTime, billTime, issueInvoice, invoice, addPayment, reversePayment, cancelInvoice, saveSettings, settings, remove, restore, purge, purgeExpired, trash, audit, state };
   try { transaction(() => { if (initializeSchema(db) && seed) seedDemo(api); }); } catch (error) { db.close(); throw error; }
   return api;
 }

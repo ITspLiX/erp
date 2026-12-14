@@ -1,5 +1,15 @@
 # Änderungen
 
+## 3.0.0
+
+- E-Rechnung nach EN 16931 (UN/CEFACT CII) für jede ausgestellte Rechnung, erzeugt aus dem unveränderlichen Beleg-Snapshot. Ohne Firmenname, Anschrift und Steuernummer oder USt-IdNr. wird keine E-Rechnung erzeugt.
+- Rechnung und Zahlungserinnerung als PDF-Datei über einen eigenen PDF-Writer.
+- Rechnungsversand per E-Mail mit PDF und XML im Anhang: Warteschlange, bis zu fünf Versuche mit wachsendem Abstand, Versandprotokoll je Rechnung. SMTP nur verschlüsselt, Zugangsdaten nur über Umgebungsvariablen.
+- Automatische Zahlungserinnerungen ab Fälligkeit, höchstens drei und frühestens alle 14 Tage. Mailvorlagen mit Platzhaltern.
+- Papierkorb für Kunden, Katalogeinträge und Leistungszeiten: 30 Tage wiederherstellbar, danach automatische Bereinigung.
+- Firmendaten-Prüfung mit fehlenden Pflichtangaben und Empfehlungen in Übersicht und Unternehmensseite.
+- Schema-Version 3 mit automatischer Migration. 35 bestandene Tests. Weiterhin keine Abhängigkeiten.
+
 ## 2.1.0
 
 - Kundenakte mit Stammdaten, Angeboten, Aufträgen, Rechnungen und ungebuchten Zeiten.

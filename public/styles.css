@@ -18,7 +18,7 @@ body {
   font-size:14px;
   line-height:1.5
 }
-button,input,select {
+button,input,select,textarea {
   font:inherit
 }
 button {
@@ -1678,3 +1678,19 @@ dialog::backdrop {
 .record-metrics small { color:#52665e; }
 #dialog-body h3 { margin-top:28px; }
 @media(max-width:600px) { .record-metrics { grid-template-columns:1fr; padding:16px; } .invoice-filters { padding:0 16px 16px; } }
+
+/* Firmendaten-Prüfung, Mailvorlagen, Versandstatus, Papierkorb */
+.notice { margin:0 0 18px; padding:16px 20px; border:1px solid #e3d9b8; border-left:4px solid #b08a2e; border-radius:var(--radius); background:#fffaf0; line-height:1.6; }
+.notice-blocking { border-color:#efc9bd; border-left-color:#a13b24; background:#fff4f0; }
+.notice strong { display:block; margin-bottom:4px; }
+.notice p, .notice ul { margin:4px 0 10px; }
+.notice ul { padding-left:18px; }
+.field-wide { grid-column:1 / -1; }
+.field textarea { width:100%; min-height:120px; padding:10px 12px; border:1px solid #dfe5d9; border-radius:10px; background:#fff; color:inherit; resize:vertical; line-height:1.5; }
+.field textarea:focus { border-color:#9bb489; outline:2px solid #e4eddb; }
+.status.sent { background:#eaf3e4; color:#2f5d34; }
+.status.pending { background:#f3f1e6; color:#6b5a1f; }
+.status.failed { background:#fff0eb; color:#a13b24; }
+.cell-note { display:block; color:#7b847f; font-size:11px; margin-top:3px; }
+.button.danger { background:#fff; border-color:#efc9bd; color:#a13b24; }
+.button.danger:hover { background:#fff4f0; }
