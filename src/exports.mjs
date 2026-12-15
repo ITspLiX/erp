@@ -64,14 +64,14 @@ export function datevCsv(store, range) {
     accounts.set(row.debtor_account, row.customer_id);
     if (!/^[1-9]\d{3}$/.test(company[`account_${row.vat_rate}`])) throw new InputError(`Bitte das Erlöskonto für ${row.vat_rate} % mit der Steuerberatung festlegen.`);
   }
-  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17), compact = value => value.replaceAll('-', '');
+  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17), compact = value => value.replaceAll('-', ''), dayMonthYear = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value.slice(8, 10) + value.slice(5, 7) + value.slice(0, 4) : '';
   const header = ['"EXTF"', '700', '21', '"Buchungsstapel"', '13', stamp, '', '"RE"', '"Kontor"', '""', company.advisor_number, company.client_number, range.from.slice(0, 4) + '0101', '4', compact(range.from), compact(range.to), quote('Kontor ' + range.from.slice(0, 7)), '""', '1', '0', '0', '"EUR"', '', '""', '', '', quote(company.chart), '', '', '""', '""'];
   const raw = new Set([0, 6, 7, 9, fields.indexOf('Leistungsdatum'), fields.indexOf('Fälligkeit')]);
   const lines = rows.map(r => {
     const row = Array(fields.length).fill(null), set = (name, value) => { const i = fields.indexOf(name); if (i < 0) throw new Error('Unknown DATEV field'); row[i] = value; };
     row[0] = decimal(r.gross_cents); row[1] = r.direction === 1 ? 'S' : 'H'; row[2] = 'EUR'; row[6] = r.debtor_account; row[7] = company[`account_${r.vat_rate}`]; row[9] = r.issued_on.slice(8, 10) + r.issued_on.slice(5, 7); row[10] = r.number;
     row[13] = clean(`${r.number} ${r.customer_name}`).slice(0, 60);
-    set('Festschreibung', 0); set('Leistungsdatum', compact(r.service_on)); set('Fälligkeit', compact(r.due_on));
+    set('Festschreibung', 0); set('Leistungsdatum', dayMonthYear(r.service_on)); set('Fälligkeit', dayMonthYear(r.due_on)); // Buchungsteil: TTMMJJJJ, nur der Kopf nutzt JJJJMMTT
     return row.map((v, i) => v === null ? '' : raw.has(i) || typeof v === 'number' ? String(v) : quote(v)).join(';');
   });
   return windows1252(header.join(';') + '\r\n' + fields.join(';') + '\r\n' + lines.join('\r\n') + (lines.length ? '\r\n' : ''));

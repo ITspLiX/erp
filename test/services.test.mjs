@@ -9,7 +9,7 @@ import { createStore } from '../src/store.mjs';
 import { createApp } from '../src/server.mjs';
 import { today, day, validateIban } from '../src/domain.mjs';
 import { calculateTotals, quantityParts } from '../public/calculations.js';
-import { datevCsv, ledgerCsv, taxSummary, period, windows1252, csv } from '../src/exports.mjs';
+import { datevCsv, ledger, ledgerCsv, taxSummary, period, windows1252, csv } from '../src/exports.mjs';
 import { documentHtml } from '../src/documents.mjs';
 
 function fixture(t) {
@@ -69,6 +69,9 @@ test('DATEV output has 31 header and 125 data fields, CP1252 and debit/credit re
   const text=new TextDecoder('windows-1252').decode(datevCsv(s,range)),lines=text.trimEnd().split('\r\n');
   assert.equal(lines[0].split(';').length,31);assert.equal(lines[1].split(';').length,125);assert.equal(lines[2].split(';').length,125);assert.equal(lines[3].split(';').length,125);
   assert.match(text,/Müller & <Partner>/);assert.match(text,/"S"/);assert.match(text,/"H"/);
+  const names=lines[1].split(';'),booked=ledger(s,range),ddmmyyyy=v=>v?v.slice(8,10)+v.slice(5,7)+v.slice(0,4):'';
+  for(const [n,line] of lines.slice(2).entries()){const f=line.split(';');assert.equal(f[names.indexOf('Leistungsdatum')],ddmmyyyy(booked[n].service_on));assert.equal(f[names.indexOf('Fälligkeit')],ddmmyyyy(booked[n].due_on));assert.match(f[names.indexOf('Leistungsdatum')],/^(\d{8})?$/);}
+  assert.equal(lines[0].split(';')[14],range.from.replaceAll('-',''));
   assert.equal(taxSummary(s,range).tax_groups[0].gross_cents,0);assert.match(ledgerCsv(s,range),/-100,00/);assert.doesNotMatch(ledgerCsv(s,range),/-100,-/);
   assert.throws(()=>datevCsv(s,period('2025-12-01','2026-01-01')),/Kalenderjahr/);assert.throws(()=>windows1252('🙂'),/Zeichensatz/);
   assert.match(csv([['=HYPERLINK("bad")']]),/'=HYPERLINK/);
