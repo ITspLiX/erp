@@ -1,5 +1,9 @@
 # Änderungen
 
+## 3.0.1
+
+- DATEV-Export: Leistungsdatum und Fälligkeit stehen im Buchungsteil jetzt als TTMMJJJJ, wie es das DATEV-Format verlangt. Bisher wurde JJJJMMTT geschrieben, und DATEV hätte die Werte beim Import abgelehnt oder falsch gelesen. Die Datumsangaben im Kopf bleiben JJJJMMTT.
+
 ## 3.0.0
 
 - E-Rechnung nach EN 16931 (UN/CEFACT CII) für jede ausgestellte Rechnung, erzeugt aus dem unveränderlichen Beleg-Snapshot. Ohne Firmenname, Anschrift und Steuernummer oder USt-IdNr. wird keine E-Rechnung erzeugt.
